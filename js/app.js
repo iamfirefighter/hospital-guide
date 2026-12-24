@@ -53,6 +53,11 @@
     if (locked()) return null; const p = place();
     try { const r = await fetch(api + path, { method: 'POST', headers: { 'content-type': 'application/json', ...auth() }, body: JSON.stringify(body), signal: AbortSignal.timeout(10000) }); if (r.status === 401) denied(p); return r.ok ? await r.json() : null; } catch { return null; }
   }
+  // 서버가 거절한 까닭까지 필요할 때. {ok, error, …}
+  async function tell(path, body) {
+    if (locked()) return { error: '다시 들어와 주세요.' }; const p = place();
+    try { const r = await fetch(api + path, { method: 'POST', headers: { 'content-type': 'application/json', ...auth() }, body: JSON.stringify(body), signal: AbortSignal.timeout(15000) }), b = await r.json(); if (r.status === 401) denied(p); return { ...b, ok: r.ok }; } catch { return { error: '서버에 연결하지 못했습니다. 잠시 뒤 다시 하세요.' }; }
+  }
   async function login(p, code) {                    // 맞으면 '', 아니면 까닭
     try {
       const r = await fetch(api + '/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ place: p, code, old: passes()[p]?.list }), signal: AbortSignal.timeout(10000) }), b = await r.json(); if (!r.ok) return b.error;
@@ -85,10 +90,10 @@
     const r = S.get(id); if (r?.amb.acc !== undefined && r.owner === S.self().pid) gps.start({ ...r.amb });   // 실제 위치로 만든 방이고 내가 만든 구급대
     return '';
   }
-  function leave(show = true) { gps.stop(); hot = {}; dialed = {}; hotAsked = new Set(); hotWait = 0; $('#info').close(); clearInterval(driving); driving = null; roomId = ''; shell = null; S.leave(); $('#app').replaceChildren(); if (show) { home(); check(); } }
+  function leave(show = true) { gps.stop(); hot = {}; dialed = {}; fixAt = 0; hotAsked = new Set(); hotWait = 0; $('#info').close(); clearInterval(driving); driving = null; roomId = ''; shell = null; S.leave(); $('#app').replaceChildren(); if (show) { home(); check(); } }
   // 상황실은 방 목록을 저장소에서 바로 받으므로, 비밀번호가 바뀌었는지는 2분마다 서버에 따로 묻는다
   const check = () => { if (own && me.admin && !locked()) server('/check', {}); };
-  setInterval(check, 120000);
+  setInterval(() => { check(); hotAsked = new Set(); if (roomId) draw(); }, 120000);   // 고친 번호가 열린 방에도 2분 안에 나온다
   function home() { sessionStorage.removeItem('room'); history.replaceState(null, '', location.pathname + location.search); roomId = ''; shell = null; draw(); }
   function openLink() {
     const id = /^#room=([0-9a-f]{36})$/.exec(location.hash)?.[1]; if (!id) return false;
@@ -139,7 +144,7 @@
   // ── 등록: 역할·시도·소속·이름. 이 기기에만 두고, 방에 들어갈 때 소속과 이름이 다른 참가자에게 보인다 ──
   function choose(u) {
     me = u ?? NOBODY; editing = false; if (own) { sessionStorage.setItem('who', me.pid); localStorage.setItem('hosp-last', me.pid); } else sessionStorage.setItem('who', me.pid);
-    fillWho(); S.reset(); const f = after; after = null; if (f) f(); else leave();
+    waiting = 0; fixAt = 0; fillWho(); S.reset(); const f = after; after = null; if (f) f(); else leave();
   }
   function fillWho() {
     who.replaceChildren(...people().map(u => el('option', { value: u.pid, selected: u.pid === me.pid && !editing }, `${u.role === 'amb' ? '구급대 · ' : ''}${u.org}${own ? ` ${u.name}` : ''}`)), ...(own ? [el('option', { value: 'new', selected: editing === 'new' || !me.pid }, '+ 새로 등록')] : []));
@@ -191,6 +196,7 @@
       const at = L.stage(r).now, hot = me.role === 'deputy' ? at === 'new' && '새 요청' : me.role === 'chief' && at === 'help' && '지원 요청';
       return el(`button.${hot ? 'hot' : ''}`, { onclick: () => enter(r.id) }, el('div', {}, hot && el('span.call', {}, hot), `${r.unit} · ${r.dept || '과목 지정 안 함'} · ${time(r.made)}`, news > 0 && el('span.news', {}, `새 채팅 ${news}`)), el(`div.stage.${at}`, {}, stageText(r)), el('div.sub', {}, `전화 중 ${n('calling')} · 수용 불가 ${n('no')} · 수용 가능 ${n('yes')}`));
     })) : el('p.sub', {}, me.role === 'amb' ? '아직 만든 방이 없습니다.' : '열린 방이 없습니다. 구급대 역할로 방을 만들면 여기에 나타납니다.')));
+    if (own && me.admin) { box.push(el('section.card', {}, el('div.line', {}, el('div.grow', {}, el('h2', { style: 'margin:0' }, '핫라인 번호 확인'), el('p.sub', {}, waiting ? `틀렸다고 알려 온 번호가 ${waiting}건 있습니다.` : '틀렸다고 알려 온 번호를 확인하고 바꿉니다.')), el(`button.${waiting ? 'go' : ''}`, { onclick: showFix }, waiting ? `확인할 번호 ${waiting}건` : '열기')))); countFix(); }
     $('#app').replaceChildren(el('h1', { style: 'margin-bottom:14px' }, '병원길라잡이'), ...box);
   }
 
@@ -249,7 +255,28 @@
   let dialed = {};                                   // {병원: {번호: 건 시각}} 이 화면에만 둔다
   function pickTel(h) {
     const d = $('#ask'), was = dialed[h.id] ?? {}, nums = hot[h.id] ?? [], next = nums.find(x => !was[x.n]); asking = ''; d.classList.remove('big');
-    d.replaceChildren(el('h2', {}, h.name), el('p', {}, '어디로 걸까요?'), el('div.nums', {}, nums.map(x => el(`button.${x.k === '소방' ? 'fire' : ''}.${was[x.n] ? 'was' : x === next && Object.keys(was).length ? 'next' : ''}`, { onclick: () => { d.close(); call(h, x); } }, el('b', {}, x.n), el('span', {}, [KIND[x.k], x.t, was[x.n] && `방금 걸었음 ${time(was[x.n])}`].filter(Boolean).join(' · '))))), el('div.line', {}, el('button', { onclick: () => d.close() }, '취소'))); if (!d.open) d.showModal();
+    d.replaceChildren(el('h2', {}, h.name), el('p', {}, '어디로 걸까요?'), el('div.nums', {}, nums.map(x => el(`button.${x.k === '소방' ? 'fire' : ''}.${was[x.n] ? 'was' : x === next && Object.keys(was).length ? 'next' : ''}`, { onclick: () => { d.close(); call(h, x); } }, el('b', {}, x.n), el('span', {}, [KIND[x.k], x.t, was[x.n] && `방금 걸었음 ${time(was[x.n])}`].filter(Boolean).join(' · '))))), el('div.line', {}, el('button.wrong', { onclick: () => wrong(h) }, '번호가 틀려요'), el('button', { onclick: () => d.close() }, '취소'))); if (!d.open) d.showModal();
+  }
+  // 번호가 틀려요: 누구나 적어 보내고, 구급상황관리센터가 확인한 뒤에만 바뀐다
+  function wrong(h) {
+    const d = $('#ask'), nums = hot[h.id] ?? []; asking = ''; d.classList.remove('big');
+    const which = el('select', { id: 'w-old' }, nums.map(x => el('option', { value: x.n }, x.n)), el('option', { value: '' }, '목록에 없는 번호 더하기')), n = el('input', { id: 'w-new', type: 'tel', maxlength: 20, autocomplete: 'off', placeholder: '예: 041-000-0000' }), gone = el('input', { id: 'w-gone', type: 'checkbox' }), why = el('input', { id: 'w-why', maxlength: 100, autocomplete: 'off', placeholder: '예: 응급실에서 직접 들음' }), bad = el('p.s-no', { role: 'alert' }), goneBox = el('label.check', {}, gone, '이제 안 쓰는 번호라 지우기');
+    const sync = () => { goneBox.hidden = !which.value; if (!which.value) gone.checked = false; n.disabled = gone.checked; if (gone.checked) n.value = ''; }; which.addEventListener('change', sync); gone.addEventListener('change', sync);
+    const send = el('button.go', {}, '보내기'), go = async e => { e.preventDefault(); if (send.disabled) return; bad.textContent = !gone.checked && !n.value.trim() ? '새 번호를 적어 주세요.' : !why.value.trim() ? '어떻게 아셨는지 적어 주세요.' : ''; if (bad.textContent) return;
+      send.disabled = true; const r = await tell('/fix', { do: 'ask', room: roomId, hid: h.id, old: which.value, n: n.value.trim(), why: why.value.trim(), who: me.name }); send.disabled = false; if (!r.ok) { bad.textContent = r.error; return; } if (form.isConnected) d.close(); toast(r.same ? '같은 내용이 이미 확인을 기다리고 있습니다.' : `보냈습니다. ${h.sido} 구급상황관리센터가 확인하면 바뀝니다.`); };
+    const line = (t, x) => el('label.field', {}, t, x), form = el('form', { onsubmit: go }, line('번호', which), line('새 번호', n), goneBox, line('이유', why), bad, el('div.line', {}, el('button', { type: 'button', onclick: () => d.close() }, '취소'), send));
+    d.replaceChildren(el('h2', {}, `${h.name} 번호 고치기`), el('p.sub', {}, '구급상황관리센터가 병원에 확인한 뒤에 바뀝니다. 환자 정보는 적지 마세요.'), form); sync(); if (!d.open) d.showModal();
+  }
+  // 센터: 확인할 번호
+  let waiting = 0, fixAt = 0;
+  async function countFix() { if (!own || !api || !me.admin || locked() || roomId || document.hidden || Date.now() - fixAt < 55000) return; fixAt = Date.now(); const p = place(), g = await server('/fix', { do: 'list' }); if (g && p === place() && g.wait.length !== waiting) { waiting = g.wait.length; draw(); } }
+  async function showFix() {
+    const d = $('#info'), end = el('div.line', {}, el('button.go', { onclick: () => d.close() }, '닫기')), top = el('h2', {}, '핫라인 번호 확인'); d.dataset.id = 'fix'; if (!d.open) { d.replaceChildren(top, el('p.sub', {}, '받는 중…'), end); d.showModal(); }
+    const p = place(), g = await tell('/fix', { do: 'list' }); if (d.dataset.id !== 'fix' || !d.open || p !== place()) return; if (!g.ok) return d.replaceChildren(top, el('p.s-no', {}, g.error), end); waiting = g.wait.length; fixAt = Date.now(); if (!roomId) draw();
+    const on = ms => `${new Date(ms).getMonth() + 1}월 ${new Date(ms).getDate()}일 ${time(ms).slice(0, 5)}`, act = (f, what) => async e => { const b = [...d.querySelectorAll('button')]; for (const x of b) x.disabled = true; const r = await tell('/fix', { do: what, id: f.id, sido: f.sido, who: me.name }); if (!r.ok) toast(r.error); else toast({ yes: '번호를 바꿨습니다.', no: '바꾸지 않고 지웠습니다.', undo: '전 번호로 되돌렸습니다.' }[what]); showFix(); };
+    const what = f => { const h = H.find(x => x.id === f.hid); return [el('div', {}, el('b', {}, h?.name ?? f.hid), el('span.sub', {}, ` ${f.sido} · 응급실 ${h?.tel || '번호 없음'}`)), el('div.chg', {}, f.old ? `${f.old} → ` : '더하기 ', el('b', {}, f.n || '지우기'))]; };
+    d.replaceChildren(top, el('p.sub', {}, '병원에 전화해 확인한 뒤 누르세요.'), el('h3', {}, `확인할 번호 ${g.wait.length}건`), g.wait.length ? el('ul.fixes', {}, g.wait.map(f => el('li', {}, what(f), el('div.sub', {}, `이유: ${f.why}`), el('div.sub', {}, `${f.who} · ${on(f.at)}`), el('div.line', {}, el('button.no', { onclick: act(f, 'no') }, '아님'), el('button.yes', { onclick: act(f, 'yes') }, '맞음, 바꾸기'))))) : el('p.sub', {}, '확인할 번호가 없습니다.'),
+      el('h3', {}, '처리한 기록'), g.done.length ? el('ul.fixes', {}, g.done.map(f => el('li', {}, what(f), el('div.sub', {}, `${f.done.yes ? '바꿈' : '바꾸지 않음'}: ${f.done.who} · ${on(f.done.at)}`), f.undo && el('div.sub', {}, `되돌림: ${f.undo.who} · ${on(f.undo.at)}`), f.last && el('div.line', {}, el('button', { onclick: act(f, 'undo') }, '되돌리기'))))) : el('p.sub', {}, '아직 없습니다.'), end);
   }
   async function call(h, to) {
     const nums = hot[h.id] ?? []; if (!to && nums.length > 1) return pickTel(h); to ??= nums[0];
@@ -271,13 +298,13 @@
   async function getHot(r, v) {
     if (!api || !r.hot || hotBusy || Date.now() < hotWait) return; const ids = v.filter(x => (x.min !== undefined || x.st) && !hotAsked.has(x.id)).map(x => x.id).slice(0, 20); if (!ids.length) return;
     hotBusy = true; const room = roomId, got = await server('/hotline', { room, ids }); hotBusy = false; if (room !== roomId) return; if (!got) { hotWait = Date.now() + 10000; return; }
-    for (const i of ids) hotAsked.add(i); Object.assign(hot, got.tel); draw();
+    for (const i of ids) hotAsked.add(i); for (const i of ids) if (got.tel[i]) hot[i] = got.tel[i]; else delete hot[i]; draw();
   }
   // 세부정보: 누른 사람만 받는다
   const when = s => /^\d{12}/.test(s ?? '') ? new Date(+s.slice(0, 4), s.slice(4, 6) - 1, +s.slice(6, 8), +s.slice(8, 10), +s.slice(10, 12), +(s.slice(12, 14) || 0)) : null, day = s => { const d = when(s); return d ? `${d.getMonth() + 1}월 ${d.getDate()}일 ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` : ''; };
   async function showInfo(x, dept) {
     const d = $('#info'), box = el('div.detail', { role: 'status' }, '받는 중…'), end = el('div.line', {}, el('button.go', { onclick: () => d.close() }, '닫기'));
-    d.replaceChildren(el('h2', {}, x.name), el('p.sub', {}, `응급실 ${x.tel || '번호 없음'}`), box, end); d.dataset.id = x.id; if (!d.open) d.showModal();
+    if (S.get(roomId)?.hot) end.prepend(el('button.wrong', { onclick: () => { d.close(); wrong(x); } }, '핫라인이 틀려요')); d.replaceChildren(el('h2', {}, x.name), el('p.sub', {}, `응급실 ${x.tel || '번호 없음'}`), box, end); d.dataset.id = x.id; if (!d.open) d.showModal();
     const g = await server('/info', { id: x.id }); if (d.dataset.id !== x.id || !d.open) return;
     if (!g) return box.replaceChildren(el('p.s-calling', {}, '지금 정보를 받지 못했습니다. 전화로 확인해 주세요.'), el('button', { onclick: () => showInfo(x, dept) }, '다시 받기'));
     const b = g.beds, t = when(b?.at), n = t && Math.max(0, Math.floor((Date.now() - t) / 60000)), seat = ([k, v]) => el(`li${v > 0 ? '' : '.s-no'}`, {}, `${k} `, el('b', {}, v > 0 ? `${v}자리` : v < 0 && k === '응급실' ? `자리 없음 (${-v}명 초과)` : '자리 없음'));
