@@ -1,0 +1,400 @@
+// 샘플 화면. 방 자료를 어디에 두는지는 저장소(store-local.js / store-live.js)가 맡는다.
+(async function () {
+  const { USERS } = SAMPLE, real = globalThis.REAL, H = real?.H ?? SAMPLE.H;
+  // 공개판은 js/config.js가 서버 주소를 HOSP로 준다. 이 컴퓨터에서는 서버에 묻는다
+  // 병원자료/서버.mjs로 열었고 카카오 키가 있으면 진짜 소요시간, 아니면 가짜
+  const relay = globalThis.HOSP ?? (real && await fetch('/route/status', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null)), live = !!relay?.ready;
+  const route = live ? null : SAMPLE.route, KEY = live ? 'hosp-guide-live' : real ? 'hosp-guide-real' : 'hosp-guide-sample';
+  const DEPTS = [...new Set([...SAMPLE.DEPTS, ...H.flatMap(h => h.depts).sort((a, b) => a.localeCompare(b, 'ko'))])];
+  const $ = s => document.querySelector(s);
+  const SVG = 'http://www.w3.org/2000/svg';
+  // 글자는 모두 textContent로 넣는다(채팅·이름에 태그가 있어도 실행되지 않는다)
+  function el(tag, props = {}, ...kids) {
+    const [t, ...cls] = tag.split('.'), svg = ['svg', 'circle', 'text', 'g', 'path'].includes(t);
+    const n = svg ? document.createElementNS(SVG, t) : document.createElement(t);
+    if (cls.length) n.setAttribute('class', cls.filter(Boolean).join(' '));
+    for (const [k, v] of Object.entries(props)) if (k.startsWith('on')) n.addEventListener(k.slice(2), v); else if (v === true) n.setAttribute(k, ''); else if (v !== false && v != null) n.setAttribute(k, v);
+    n.append(...kids.flat().filter(k => k != null && k !== false)); return n;
+  }
+  const time = ms => new Date(ms).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+  const toast = s => { $('#toast').textContent = s; clearTimeout(toast.t); toast.t = setTimeout(() => { $('#toast').textContent = ''; }, 4000); };
+
+  const DRIVE_KM = 30;                               // '계속 이동' 시연은 여기서 멈춘다(길찾기 약 100회)
+
+  // ── 이 창의 상태 ──
+  // 비밀번호를 쓰는 화면에서는 이 기기에 등록한 사람들, 아니면 시연용 다섯 사람
+  const own = !!relay?.auth, NOBODY = { pid: '', role: 'amb', sido: '', org: '', name: '' };
+  const people = () => { if (!own) return USERS; try { const v = JSON.parse(localStorage.getItem('hosp-me')); return Array.isArray(v) ? v.map(u => u.role === 'deputy' ? { ...u, org: `${u.sido} 구급상황관리센터` } : u) : []; } catch { return []; } }, setPeople = v => localStorage.setItem('hosp-me', JSON.stringify(v));
+  const find = pid => people().find(u => u.pid === pid);
+  let me = find(sessionStorage.getItem('who')) ?? (own ? find(localStorage.getItem('hosp-last')) : null) ?? people()[0] ?? NOBODY, editing = false;
+  let roomId = '', order = [], tab = 'list', shell = null, driving = null, heading = 0;
+
+  // ── 켜고 끄기: 등급은 이 기기에 기억하고, 반경은 방마다 10~50km에서 시작한다. 각자 화면에만 적용된다 ──
+  const graded = H.some(h => h.lv), KMS = [...L.C.RINGS, ...L.C.FAR], kmName = km => km === 1000 ? '전국' : `${km}km`;
+  let lv = [1, 2]; try { const a = JSON.parse(localStorage.getItem('hosp-lv')); if (Array.isArray(a) && a.length && a.every(x => [1, 2, 3, 4].includes(x))) lv = a; } catch { /* 처음 상태 */ }
+  const picks = new Map(), pick = () => { if (!picks.has(roomId)) picks.set(roomId, { km: [...L.C.RINGS], off: [] }); return picks.get(roomId); };
+  const V = () => ({ lv: graded ? lv : null, km: roomId ? pick().km : L.C.RINGS });
+  function flip(list, x) { const next = list.includes(x) ? list.filter(y => y !== x) : [...list, x]; if (!next.length) { toast('하나는 켜 두어야 합니다.'); return list; } return next; }
+  function flipLv(x) { lv = flip(lv, x); localStorage.setItem('hosp-lv', JSON.stringify(lv)); order = []; draw(); S.poke(); }
+  function flipKm(x) { const p = pick(), had = p.km.includes(x); p.km = flip(p.km, x); p.off = p.km.includes(x) ? p.off.filter(y => y !== x) : had ? [...p.off, x] : p.off; order = []; draw(); S.poke(); }
+
+  // ── 비밀번호: 맞으면 서버가 준 표를 이 기기에 두고, 비밀번호가 바뀔 때까지 다시 묻지 않는다 ──
+  const place = () => ({ amb: `구급대 ${me.sido}`, deputy: `구급상황관리센터 ${me.sido}`, chief: '중앙구급상황관리센터 전국' }[me.role]);
+  const passes = () => { try { return JSON.parse(localStorage.getItem('hosp-pass')) ?? {}; } catch { return {}; } }, setPass = (p, t) => { const all = passes(); if (t) all[p] = t; else delete all[p]; localStorage.setItem('hosp-pass', JSON.stringify(all)); };
+  const pass = () => passes()[place()]?.token;        // { token: 표, list: 상황실이 방 목록을 받는 자리 }
+  const free = () => relay?.open === 'yes' || (relay?.open === 'amb' && me.role === 'amb');   // 비밀번호를 묻지 않는 사람
+  const locked = () => own && (!me.pid || !pass());
+  let after = null;                                  // 비밀번호를 넣은 뒤 이어서 할 일
+  function denied(p = place()) { if (!passes()[p]?.token) return; setPass(p, { list: passes()[p].list }); if (!free()) toast('비밀번호가 바뀌었습니다. 새 비밀번호를 넣어 주세요.'); if (p !== place()) return; const id = roomId; leave(); if (id) after = () => enter(id); }
+  const auth = () => pass() ? { Authorization: `Bearer ${pass()}` } : {}, api = relay?.api ?? '';
+  askRoutes.auth = auth; askRoutes.denied = () => denied(); askRoutes.url = api + '/route'; if (api) askRoutes.at = id => { const h = H.find(x => x.id === id); return [h.lat, h.lon]; };
+  // 서버에 묻기. 안 되면 null
+  async function server(path, body) {
+    if (locked()) return null; const p = place();
+    try { const r = await fetch(api + path, { method: 'POST', headers: { 'content-type': 'application/json', ...auth() }, body: JSON.stringify(body), signal: AbortSignal.timeout(10000) }); if (r.status === 401) denied(p); return r.ok ? await r.json() : null; } catch { return null; }
+  }
+  async function login(p, code) {                    // 맞으면 '', 아니면 까닭
+    try {
+      const r = await fetch(api + '/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ place: p, code, old: passes()[p]?.list }), signal: AbortSignal.timeout(10000) }), b = await r.json(); if (!r.ok) return b.error;
+      setPass(p, b); if (p === place()) { const f = after; after = null; S.reset(); if (f) f(); else leave(); } return '';
+    } catch { return '서버에 연결하지 못했습니다. 잠시 뒤 다시 하세요.'; }
+  }
+  function drawOpen() {                              // 비밀번호를 안 쓸 때: 묻지 않고 바로 들어간다
+    const p = place(); if ($('#login')?.dataset.p === p) return;
+    const why = el('p.sub', { role: 'alert' }, '연결하는 중…'), again = el('button', { hidden: true, onclick: () => go() }, '다시 하기'), go = async () => { again.hidden = true; why.textContent = '연결하는 중…'; const s = await login(p); if (s) { why.textContent = s; again.hidden = false; } };
+    $('#app').replaceChildren(el('h1', { style: 'margin-bottom:14px' }, '병원길라잡이'), el('section.card', { id: 'login', 'data-p': p }, why, again)); go();
+  }
+  function drawLogin() {
+    if (free()) return drawOpen();
+    const p = place(); if ($('#login')?.dataset.p === p) return;    // 적는 도중 지워지지 않게
+    const code = el('input', { id: 'code', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', maxlength: 20, placeholder: '비밀번호', 'aria-label': '비밀번호' }), why = el('p.s-no', { role: 'alert' });
+    const go = async e => {
+      e.preventDefault(); why.textContent = ''; if (!code.value.trim()) { why.textContent = '비밀번호를 넣어 주세요.'; return; }
+      const bad = await login(p, code.value); if (bad) { why.textContent = bad; code.select(); }
+    };
+    $('#app').replaceChildren(el('h1', { style: 'margin-bottom:14px' }, '병원길라잡이'), el('section.card', { id: 'login', 'data-p': p }, el('h2', {}, `${{ amb: `${me.sido} 구급대`, deputy: `${me.sido} 구급상황관리센터`, chief: '중앙구급상황관리센터' }[me.role]} 비밀번호`),
+      el('p.sub', {}, '이 기기에서 한 번만 넣으면 비밀번호가 바뀔 때까지 다시 묻지 않습니다.'), el('form.line', { onsubmit: go, style: 'margin-top:10px' }, code, el('button.go', {}, '확인')), why));
+  }
+
+  let S;                                             // 저장소. 로컬(store-local.js) 또는 Firebase(store-live.js)
+  const gps = makeGps({ place: p => S.offline() ? false : S.act('place', p), draw: () => draw() });
+  async function enter(id) {
+    leave(false); if (locked()) { after = () => enter(id); home(); return ''; }
+    const why = await S.enter(id); if (why) { toast(why); home(); return why; }
+    roomId = id; order = []; tab = 'list'; shell = null; sessionStorage.setItem('room', id); draw(); askCall();
+    const r = S.get(id); if (r?.amb.acc !== undefined && r.owner === S.self().pid) gps.start({ ...r.amb });   // 실제 위치로 만든 방이고 내가 만든 구급대
+    return '';
+  }
+  function leave(show = true) { gps.stop(); hot = {}; hotAsked = new Set(); hotWait = 0; $('#info').close(); clearInterval(driving); driving = null; roomId = ''; shell = null; S.leave(); $('#app').replaceChildren(); if (show) { home(); check(); } }
+  // 상황실은 방 목록을 저장소에서 바로 받으므로, 비밀번호가 바뀌었는지는 2분마다 서버에 따로 묻는다
+  const check = () => { if (own && me.admin && !locked()) server('/check', {}); };
+  setInterval(check, 120000);
+  function home() { sessionStorage.removeItem('room'); history.replaceState(null, '', location.pathname + location.search); roomId = ''; shell = null; draw(); }
+  function openLink() {
+    const id = /^#room=([0-9a-f]{36})$/.exec(location.hash)?.[1]; if (!id) return false;
+    S.invited(id); enter(id); return true;
+  }
+
+  // 어디까지 읽었는지는 이 기기에만 둔다. 채팅은 6시간이면 사라지므로 하루 지난 것은 버린다
+  const readKey = () => `hosp-read-${me.pid}`, reads = () => { try { return JSON.parse(localStorage.getItem(readKey())) ?? {}; } catch { return {}; } };
+  const unread = r => L.unread(r, reads()[r.id] ?? 0, Date.now());
+  function markRead(r) {
+    const last = r.chat.at(-1)?.at ?? 0, all = reads(); if (last <= (all[r.id] ?? 0)) return;
+    localStorage.setItem(readKey(), JSON.stringify(Object.fromEntries([...Object.entries(all).filter(([, t]) => Date.now() - t < 86400000), [r.id, last]])));
+  }
+  // ── 전화하고 돌아왔을 때: 놓친 것을 새로 받고, 방금 전화한 병원의 결과를 묻는다 ──
+  // 통화 중에 휴대폰이 앱을 닫아도 이어지게 이 기기에 적어 둔다 {room, hid, who, at}
+  const calling = { get() { try { const p = JSON.parse(localStorage.getItem('hosp-call')); return p?.who === me.pid && Date.now() - p.at < 86400000 ? p : null; } catch { return null; } }, set: p => localStorage.setItem('hosp-call', JSON.stringify(p)), clear: () => localStorage.removeItem('hosp-call') };
+  let asking = '';                                   // 지금 결과를 묻고 있는 병원
+  const myCall = (r, hid) => { const c = r?.call[hid]; return c?.st === 'calling' && c.pid === S.self().pid; };
+  function askCall() {
+    const p = calling.get(), r = roomId && S.get(roomId); if (!p || p.room !== roomId || !r || $('#ask').open) return;
+    if (!myCall(r, p.hid)) return calling.clear();
+    const h = H.find(x => x.id === p.hid), answer = async st => {
+      const done = await S.act('result', p.hid, st); if (done === null) return setTimeout(askCall, 3000);   // 저장이 안 됐으면 다시 묻는다
+      calling.clear(); if (done !== false && st === 'no') offerNext(p.hid);
+    };
+    dialog(`${h.name}, 받아 준다고 했나요?`, real ? '시연이라 실제로 걸지 않고, 통화가 끝났다고 보고 묻습니다.' : '통화 결과를 누르면 모두에게 바로 보입니다.',
+      [['수용 불가', () => answer('no'), 'no'], ['수용 가능', () => answer('yes'), 'yes'], ['아직 통화 중']]);
+    $('#ask').classList.add('big'); asking = p.hid;
+  }
+  function offerNext(skip) {
+    const r = roomId && S.get(roomId); if (!r || $('#ask').open) return; draw();
+    const x = L.nextCall(L.rows(r, H, S.self(), S.clock(r), order, V()), skip); if (!x) return toast('켜 둔 등급과 반경에 더 전화할 병원이 없습니다.');
+    dialog(`다음 병원: ${x.name}`, [x.min === undefined ? '시간 미확인' : `${x.min}분`, x.km !== undefined && `도로 ${x.km < 10 ? x.km.toFixed(1) : Math.round(x.km)}km`, `${x.sido} ${L.LEVEL[x.lv] ?? ''}`.trim(), x.fit && `${r.dept} 등록`].filter(Boolean).join(' · '),
+      [['내가 전화', () => call(x), 'go'], ['목록 보기', () => show(x.id)]]);
+    $('#ask').classList.add('big');
+  }
+  let hiddenAt = 0;
+  function back() { if (document.hidden) { hiddenAt ||= Date.now(); return; } if (hiddenAt && Date.now() - hiddenAt > 2000) { S.wake(); gps.now(); } hiddenAt = 0; draw(); askCall(); }
+  document.addEventListener('visibilitychange', back); addEventListener('pageshow', e => { if (e.persisted) { S.wake(); draw(); askCall(); } });
+
+  const ago = at => { const m = Math.floor(Math.max(0, Date.now() - at) / 60000); return m < 1 ? '방금' : m < 60 ? `${m}분 전` : `${Math.floor(m / 60)}시간 ${m % 60}분 전`; };
+  function stageText(r) {
+    const s = L.stage(r);
+    return s.join ? `중앙구급상황관리센터 합류 · ${s.join.by}` : s.help ? `중앙구급상황관리센터 지원 요청 중 · ${ago(s.help.at)}` : s.take ? `${r.sido} 구급상황관리센터 처리 중 · ${s.take.by}` : `${r.sido} 구급상황관리센터 확인 대기 · ${ago(r.made)} 요청`;
+  }
+  setInterval(() => { if (roomId || me.admin) draw(); }, 30000);      // 'n분 전' 갱신
+
+  // ── 등록: 역할·시도·소속·이름. 이 기기에만 두고, 방에 들어갈 때 소속과 이름이 다른 참가자에게 보인다 ──
+  function choose(u) {
+    me = u ?? NOBODY; editing = false; if (own) { sessionStorage.setItem('who', me.pid); localStorage.setItem('hosp-last', me.pid); } else sessionStorage.setItem('who', me.pid);
+    fillWho(); S.reset(); const f = after; after = null; if (f) f(); else leave();
+  }
+  function fillWho() {
+    who.replaceChildren(...people().map(u => el('option', { value: u.pid, selected: u.pid === me.pid && !editing }, `${u.role === 'amb' ? '구급대 · ' : ''}${u.org}${own ? ` ${u.name}` : ''}`)), ...(own ? [el('option', { value: 'new', selected: editing === 'new' || !me.pid }, '+ 새로 등록')] : []));
+    $('#mine').hidden = !own || !me.pid || !!editing;
+  }
+  function drawPerson() {
+    const old = editing === 'edit' ? me : null, key = old?.pid ?? 'new'; if ($('#person')?.dataset.p === key) return;   // 적는 도중 지워지지 않게
+    const role = el('select', { id: 'p-role', disabled: !!old }, [['amb', '구급대'], ['deputy', '시도 구급상황관리센터'], ['chief', '중앙구급상황관리센터']].map(([v, t]) => el('option', { value: v, selected: v === old?.role }, t)));
+    const sido = el('select', { id: 'p-sido', disabled: !!old }, el('option', { value: '' }, '고르세요'), L.SIDOS.map(s => el('option', { value: s, selected: s === old?.sido }, s)));
+    const input = (id, v, hint) => el('input', { id, value: v, maxlength: 20, autocomplete: 'off', placeholder: hint }), unit = input('p-unit', !old || old.role === 'deputy' ? '' : old.role === 'amb' ? old.org.slice(old.sido.length + 1) : old.org, ''), name = input('p-name', old?.name ?? '', '예: 홍길동'), why = el('p.s-no', { role: 'alert' });
+    const line = (t, n) => el('label.field', {}, el('span', {}, t), n), a = line('시도', sido), b = line('소속', unit);
+    const fit = () => { a.hidden = role.value === 'chief'; b.hidden = role.value === 'deputy'; unit.placeholder = role.value === 'chief' ? '예: 중앙구급상황관리센터' : '예: 천안구급대'; }; role.addEventListener('change', fit); fit();
+    const save = e => {
+      e.preventDefault(); const p = L.person({ role: role.value, sido: sido.value, unit: unit.value, name: name.value }); if (typeof p === 'string') { why.textContent = p; return; }
+      const u = { pid: old?.pid ?? newId(8), ...p }; setPeople(old ? people().map(x => x.pid === u.pid ? u : x) : [...people(), u]); choose(u);
+    };
+    const drop = () => {
+      if (Object.keys(localStorage).some(k => k.startsWith('hosp-id-') && k.endsWith(`-${me.pid}`)) && me.role === 'amb') { why.textContent = '열어 둔 환자 방이 있습니다. 먼저 방을 닫아 주세요.'; return; }
+      dialog('이 기기에서 지울까요?', `${me.org} ${me.name} 등록을 지웁니다. 다시 쓰려면 새로 등록해야 합니다.`, [['취소'], ['지우기', () => { const p = place(), rest = people().filter(x => x.pid !== me.pid); setPeople(rest); me = rest[0] ?? NOBODY; if (!rest.some(x => x.role === { 구급대: 'amb', 구급상황관리센터: 'deputy', 중앙구급상황관리센터: 'chief' }[p.split(' ')[0]] && p.endsWith(x.sido))) setPass(p); choose(rest[0]); }, 'no']]);
+    };
+    $('#app').replaceChildren(el('h1', { style: 'margin-bottom:14px' }, '병원길라잡이'), el('section.card', { id: 'person', 'data-p': key }, el('h2', {}, old ? '내 정보 고치기' : '누구인지 적어 주세요'),
+      el('p.sub', {}, old ? '이미 들어간 방에는 예전 이름이 그대로 남습니다.' : '방에 들어가면 다른 참가자에게 소속과 이름이 보입니다. 전화한 기록에도 남습니다.'),
+      el('form', { onsubmit: save }, line('역할', role), a, b, line('이름', name), why, el('div.line', { style: 'margin-top:12px' }, el('button.go', {}, old ? '고치기' : '다음'), me.pid && el('button', { type: 'button', onclick: () => choose(me) }, '취소'), old && el('button', { type: 'button', onclick: drop }, '이 기기에서 지우기')))));
+  }
+  let locating = false;
+  async function request() {                         // 병원 선정 요청: 지금 위치를 잡아 방을 만든다. 가짜 위치로 몰래 바꾸지 않고 꼭 묻는다
+    if (locating) return; const dept = $('#dept').value, make = async at => { const id = await S.create({ dept, at }); if (id) enter(id); else toast('방을 만들지 못했습니다.'); };
+    if (!own || $('#fake').checked) return make(me.at);
+    locating = true; draw(); let at, why; try { at = await gps.once(); if (L.fix(null, at) === 'out') { why = '한국 밖 위치가 잡혔습니다.'; at = null; } } catch (e) { why = e.message; } locating = false; if (roomId) return; draw();
+    const again = () => request(); if (!at) return dialog('위치를 받지 못했습니다', `${why} 시험용 위치로 만들면 ${me.sido}의 정해진 곳에서 시작합니다.`, [['다시 찾기', again, 'go'], ['시험용 위치로 만들기', () => make(me.at)], ['취소']]);
+    if (at.acc > 1000) return dialog('위치가 정확하지 않습니다', `실제와 약 ${(at.acc / 1000).toFixed(1)}km까지 다를 수 있어, 가까운 병원 순서가 틀릴 수 있습니다.`, [['다시 찾기', again, 'go'], ['그대로 만들기', () => make(at)], ['취소']]);
+    make(at);
+  }
+  function drawHome() {
+    if (own && (!me.pid || editing)) return drawPerson();
+    if (locked()) return drawLogin();
+    const rooms = L.queue(S.list(), me);
+    const box = [];
+    if (me.role === 'amb') {
+      const dept = el('select', { id: 'dept' }, el('option', { value: '' }, '과목 지정 안 함'), DEPTS.map(d => el('option', { value: d }, d)));
+      const keep = $('#dept')?.value; if (keep) dept.value = keep; const fake = el('input', { id: 'fake', type: 'checkbox' }); fake.checked = !!$('#fake')?.checked;
+      box.push(el('section.card', {}, el('h2', {}, '새 환자 방 만들기'), el('p.sub', {}, '방을 만들면 시도 구급상황관리센터에 병원 선정 요청으로 올라갑니다. 환자 이름이나 연락처는 적지 않습니다.'),
+        el('div.line', { style: 'margin-top:10px' }, el('label.line', {}, '필요한 과목', dept), el('button.go', { onclick: request, disabled: locating }, locating ? '위치 찾는 중…' : '병원 선정 요청')),
+        own && el('label.check', {}, fake, `시험용 위치 쓰기(${me.sido}의 정해진 곳에서 시작, 이동 연습 가능)`)));
+    }
+    const title = { amb: '내 환자 방', deputy: `${me.sido} 환자 방`, chief: '전국 환자 방' }[me.role];
+    box.push(el('section.card', {}, el('h2', {}, `${title} ${rooms.length}곳`), rooms.length ? el('div.rooms', {}, rooms.map(r => {
+      const c = Object.values(r.call), n = s => c.filter(x => x.st === s).length, news = unread(r);
+      const at = L.stage(r).now, hot = me.role === 'deputy' ? at === 'new' && '새 요청' : me.role === 'chief' && at === 'help' && '지원 요청';
+      return el(`button.${hot ? 'hot' : ''}`, { onclick: () => enter(r.id) }, el('div', {}, hot && el('span.call', {}, hot), `${r.unit} · ${r.dept || '과목 지정 안 함'} · ${time(r.made)}`, news > 0 && el('span.news', {}, `새 채팅 ${news}`)), el(`div.stage.${at}`, {}, stageText(r)), el('div.sub', {}, `전화 중 ${n('calling')} · 수용 불가 ${n('no')} · 수용 가능 ${n('yes')}`));
+    })) : el('p.sub', {}, me.role === 'amb' ? '아직 만든 방이 없습니다.' : '열린 방이 없습니다. 구급대 역할로 방을 만들면 여기에 나타납니다.')));
+    $('#app').replaceChildren(el('h1', { style: 'margin-bottom:14px' }, '병원길라잡이'), ...box);
+  }
+
+  // ── 방 화면 ──
+  function build(r) {
+    const s = shell = { rows: new Map() };
+    const tabs = [['list', '병원'], ['area', '담당'], ['chat', '채팅'], ['log', '기록']];
+    s.tabs = tabs.map(([k, t]) => el('button', { role: 'tab', 'data-k': k, onclick: () => { tab = k; draw(); } }, t));
+    s.lv = graded ? [1, 2, 3, 4].map(i => el('button.sw', { onclick: () => flipLv(i) }, el(`b.lvdot.lv${i}`), L.LEVEL[i])) : [];
+    s.km = KMS.map(km => el('button.sw', { onclick: () => flipKm(km) }, kmName(km)));
+    s.map = el('div.map'); s.state = el('p.state'); s.info = el('p.sub'); s.stage = el('section.card.steps'); s.ul = el('ol.list');
+    s.more = el('button.more', { onclick: async () => { const n = await S.act('more', order); if (n) toast(live ? `${n}곳의 시간을 묻는 중입니다.` : `${n}곳의 시간을 계산했습니다.`); } });
+    s.area = el('div'); s.msgs = el('ul.log.chat'); s.logs = el('div');
+    const input = el('input', { maxlength: 300, 'aria-label': '채팅 입력', placeholder: '환자 정보는 적지 마세요', autocomplete: 'off' });
+    s.pages = {
+      list: el('div', {}, s.info, s.ul, s.more), area: s.area, log: s.logs,
+      chat: el('div', {}, el('p.sub', {}, '환자 이름·연락처·주민번호를 적지 마세요. ' + S.chatNote), s.msgs,
+        el('form.line', { style: 'margin-top:10px', onsubmit: e => { e.preventDefault(); const text = input.value.trim(); if (!text) return; input.value = ''; S.act('chat', text).then(x => { if (!x && !input.value) input.value = text; }); } }, input, el('button.go', {}, '보내기'))),
+    };
+    s.gps = el('div.gps');
+    const mine = r.owner === S.self().pid, move = s.move = mine && el('div', {}, el('h2', { style: 'margin-top:12px' }, '구급차 이동 (시연)'), el('div.line', {},
+      el('select', { 'aria-label': '이동 방향', onchange: e => { heading = Number(e.target.value); } }, ['북쪽', '동쪽', '남쪽', '서쪽'].map((t, i) => el('option', { value: i * 90, selected: heading === i * 90 }, t))),
+      el('button', { onclick: step }, '1km 이동'),
+      s.drive = el('button', { onclick: () => { if (driving) { clearInterval(driving); driving = null; } else { let n = 1; driving = setInterval(() => { if (++n > DRIVE_KM) { clearInterval(driving); driving = null; toast(`시연이라 ${DRIVE_KM}km에서 멈췄습니다.`); return draw(); } step(); }, 1500); step(); } draw(); } })), s.calls = el('p.sub', { style: 'margin-top:6px' }));
+    $('#app').replaceChildren(
+      el('div.line', { style: 'margin-bottom:12px' }, el('button', { onclick: () => leave() }, '목록으로'), el('div.grow', {}, el('h1', {}, r.unit), el('p.sub', {}, `${r.dept ? '필요 과목 ' + r.dept : '과목 지정 안 함'} · ${time(r.made)} 개설`)),
+        me.admin && el('button', { onclick: invite }, '문자로 초대'), (me.admin || mine) && el('button', { onclick: close }, '방 닫기')),
+      s.stage, el('div.room', {}, el('div.left', {}, el('section.card', {}, s.state, graded && el('div.sws', { role: 'group', 'aria-label': '병원 등급 켜고 끄기' }, s.lv), el('div.sws', { role: 'group', 'aria-label': '반경 켜고 끄기' }, s.km), s.map,
+        el('div.legend', {}, [['open', '찾는 중'], ['full', '모두 수용 불가'], ['empty', '병원 없음']].map(([c, t]) => el('span', {}, el('i.' + c), t))),
+        el('div.legend', {}, [['calling', '전화 중'], ['no', '수용 불가'], ['yes', '수용 가능']].map(([k, t]) => { const i = el('b.lvdot.s' + k); i.innerHTML = ICONS[k]; return el('span', {}, i, t); })), s.gps, move)),
+        el('section.card', {}, el('div.tabs', { role: 'tablist' }, s.tabs), Object.values(s.pages))));
+  }
+  function step() {                                 // 1km 이동 = 시속 60km로 1분
+    S.act('step', heading);
+  }
+  function invite() {
+    const link = `${location.href.split('#')[0]}#room=${roomId}`;
+    if (matchMedia('(pointer: coarse)').matches) location.href = `sms:?body=${encodeURIComponent('병원길라잡이 환자 방 ' + link)}`;
+    else navigator.clipboard.writeText(link).then(() => toast('방 링크를 복사했습니다. 휴대폰에서는 문자 앱이 열립니다.'), () => dialog('방 링크', link, [['확인']]));
+  }
+  function dialog(title, text, buttons) {
+    const d = $('#ask'); asking = ''; d.classList.remove('big'); d.replaceChildren(el('h2', {}, title), el('p', { style: 'overflow-wrap:anywhere' }, text), el('div.line', {}, buttons.map(([t, f, c]) => el('button.' + (c ?? ''), { onclick: () => { d.close(); f?.(); } }, t)))); d.showModal();
+  }
+  function close() {
+    dialog('방을 닫을까요?', '위치·채팅·전화 기록이 모두 지워지고 되돌릴 수 없습니다. 기록이 필요하면 먼저 엑셀용 파일로 받으세요. (실제 앱에서 기록을 남길지는 아직 정하지 않았습니다.)',
+      [['취소'], ['기록 받기', save], ['방 닫기', () => S.close(roomId), 'no']]);
+  }
+  function save() {
+    const r = S.get(roomId); if (!r) return;
+    const url = URL.createObjectURL(new Blob([L.csv(r, H)], { type: 'text/csv;charset=utf-8' }));
+    el('a', { href: url, download: `병원전화기록_${new Date().toLocaleDateString('sv-SE')}.csv` }).click(); setTimeout(() => URL.revokeObjectURL(url), 5000);
+  }
+
+  async function call(h) {
+    const got = await S.act('claim', h.id); if (got === null) return;   // 연결 끊김은 저장소가 알린다
+    if (!got) return toast('다른 곳에서 먼저 맡은 병원입니다.');
+    // 구급대는 휴대폰으로 걸고 돌아온다. 상황실이 책상 전화로 걸 때는 묻지 않는다
+    const phone = matchMedia('(pointer: coarse)').matches; if (phone || me.role === 'amb') calling.set({ room: roomId, hid: h.id, who: me.pid, at: Date.now() });
+    if (real && me.role === 'amb') setTimeout(askCall, 1500);
+    if (real) return toast(`시연 중이라 실제로 걸지 않습니다. 응급실 번호 ${h.tel || '없음'}${hot[h.id] ? ` · 핫라인 ${hot[h.id]}` : ''}`);   // 연습하다 진짜 응급실로 전화가 가지 않게
+    if (phone) location.href = 'tel:' + h.tel;
+    else toast(`휴대폰에서는 전화 앱에 ${h.tel} 번호가 입력되어 열립니다.`);
+  }
+  // 핫라인: 상황실이 들어온 방에서만 서버가 준다. 이 화면의 기억에만 두고 방을 나가면 지운다
+  let hot = {}, hotAsked = new Set(), hotBusy = false, hotWait = 0;
+  async function getHot(r, v) {
+    if (!api || !r.hot || hotBusy || Date.now() < hotWait) return; const ids = v.filter(x => (x.min !== undefined || x.st) && !hotAsked.has(x.id)).map(x => x.id).slice(0, 20); if (!ids.length) return;
+    hotBusy = true; const room = roomId, got = await server('/hotline', { room, ids }); hotBusy = false; if (room !== roomId) return; if (!got) { hotWait = Date.now() + 10000; return; }
+    for (const i of ids) hotAsked.add(i); Object.assign(hot, got.tel); draw();
+  }
+  // 세부정보: 누른 사람만 받는다
+  const when = s => /^\d{12}/.test(s ?? '') ? new Date(+s.slice(0, 4), s.slice(4, 6) - 1, +s.slice(6, 8), +s.slice(8, 10), +s.slice(10, 12), +(s.slice(12, 14) || 0)) : null, day = s => { const d = when(s); return d ? `${d.getMonth() + 1}월 ${d.getDate()}일 ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` : ''; };
+  async function showInfo(x, dept) {
+    const d = $('#info'), box = el('div.detail', { role: 'status' }, '받는 중…'), end = el('div.line', {}, el('button.go', { onclick: () => d.close() }, '닫기'));
+    d.replaceChildren(el('h2', {}, x.name), el('p.sub', {}, `응급실 ${x.tel || '번호 없음'}`), box, end); d.dataset.id = x.id; if (!d.open) d.showModal();
+    const g = await server('/info', { id: x.id }); if (d.dataset.id !== x.id || !d.open) return;
+    if (!g) return box.replaceChildren(el('p.s-calling', {}, '지금 정보를 받지 못했습니다. 전화로 확인해 주세요.'), el('button', { onclick: () => showInfo(x, dept) }, '다시 받기'));
+    const b = g.beds, t = when(b?.at), n = t && Math.max(0, Math.floor((Date.now() - t) / 60000)), seat = ([k, v]) => el(`li${v > 0 ? '' : '.s-no'}`, {}, `${k} `, el('b', {}, v > 0 ? `${v}자리` : v < 0 && k === '응급실' ? `자리 없음 (${-v}명 초과)` : '자리 없음'));
+    const mine = m => !!dept && (m.dept === dept || m.what.includes(dept) || m.text.includes(dept)), msgs = g.msgs && [...g.msgs].sort((p, q) => mine(q) - mine(p));
+    box.replaceChildren(...[
+      el('h3', {}, '빈자리', t && el('span.sub', {}, ` ${n < 1 ? '방금' : n < 60 ? `${n}분 전` : day(b.at)} 숫자`)), !b ? el('p.sub', {}, '병상 정보를 받지 못했습니다.') : b.none || !b.n.length ? el('p.sub', {}, '병상 정보를 보내지 않는 병원입니다.') : el('ul.beds', {}, b.n.map(seat)), !!b?.tools?.length && el('p', {}, `쓸 수 있는 장비: ${b.tools.join(', ')}`),
+      el('h3', {}, `병원 알림${msgs ? ` ${msgs.length}건` : ''}`), !msgs ? el('p.sub', {}, '알림을 받지 못했습니다.') : !msgs.length ? el('p.sub', {}, '올라온 알림이 없습니다.') : el('ul.msgs', {}, msgs.map(m => el(`li${mine(m) ? '.mine' : ''}`, {}, el('b', {}, [...new Set([m.dept, m.what])].filter(Boolean).join(' · ')), el('div', {}, m.text), m.to && el('div.sub', {}, `${day(m.to)}까지`)))),
+      el('h3', {}, '중증 환자'), !g.can ? el('p.sub', {}, '중증 정보를 받지 못했습니다.') : !g.can.yes.length && !g.can.no.length ? el('p.sub', {}, '병원이 적은 정보가 없습니다.') : el('div', {}, g.can.no.length > 0 && el('p.s-no', {}, `불가능: ${g.can.no.join(', ')}`), g.can.yes.length > 0 && el('p', {}, `가능: ${g.can.yes.join(', ')}`)),
+      el('p.sub', { style: 'margin-top:12px' }, '병원이 보낸 정보라 실제와 다를 수 있습니다. 전화로 확인해 주세요.')].filter(Boolean));
+  }
+  function row(x, r) {
+    const c = x.call, p = c && r.people[c.pid], caller = p ? `${p.name} · ${p.org}` : c?.by, mayI = L.mayTouch(c, S.self()),   // 좁은 화면에서 잘려도 누가 걸었는지 보이게 이름부터
+      btn = (cls, t, f, more) => el('button' + cls, { onclick: f, 'data-f': x.id + t, ...more }, t);
+    const act = !x.st ? [btn('.go', '내가 전화', () => call(x), { 'aria-label': `${x.name} 내가 전화합니다` })]
+      : x.st === 'calling' ? (mayI ? [btn('.no', '수용 불가', () => S.act('result', x.id, 'no')), btn('.yes', '수용 가능', () => S.act('result', x.id, 'yes'))] : [])
+      : [mayI && btn('', '고치기', () => dialog(`${x.name} 결과를 고칠까요?`, '미전화 상태로 돌아가 다시 전화할 수 있습니다. 고친 기록은 남습니다.', [['취소'], ['고치기', () => S.act('reopen', x.id), 'go']]))];
+    const tags = [x.mine && ['mine', '내 담당'], x.out && ['out', '반경 밖'], x.isNew && ['new', '새로 들어옴'], x.fit && ['fit', `${r.dept} 등록`], r.dept && !x.depts.length && ['', '과목 정보 없음']].filter(Boolean);
+    return el(`li.h.${x.st}.${x.dim ? 'dim' : ''}`, { 'data-id': x.id }, el('div.num', {}, x.no ? String(x.no) : '-'),
+      el('div.info', {}, el('div.name', { title: x.full }, x.name),
+        el('div.meta', {}, el('b', {}, x.min === undefined ? (x.noRoad ? '차로 못 감' : x.wait ? '시간 확인 중' : '시간 미확인') : `${x.min}분${real && !live ? '(가짜)' : ''}`), ` · ${x.km === undefined ? (x.noRoad ? '헬기 확인' : x.wait ? '거리 확인 중' : '거리 미확인') : `도로 ${x.km < 10 ? x.km.toFixed(1) : Math.round(x.km)}km`} · ${x.sido}${L.LEVEL[x.lv] ? ` ${L.LEVEL[x.lv]}` : ''}`),
+        el('div.meta.tel', {}, `☎ ${x.tel || '번호 없음'}`, hot[x.id] && el('b', {}, el('span.dot', {}, ' · '), `핫라인 ${hot[x.id]}`)), el('div.meta.by', {}, c && `${time(c.at)} ${caller}`), el('div.tags', {}, tags.map(([k, t]) => el('span.tag.' + k, {}, t)))), el('div.side', {}, el('div.st', {}, x.st === 'no' ? '✕ 수용 불가' : x.st === 'yes' ? '★ 수용 가능' : x.st === 'calling' ? '전화 중' : '미전화'), !!api && btn('.det', '세부정보', () => showInfo(x, r.dept), { 'aria-label': `${x.name} 세부정보` })), el('div.act', {}, act));
+  }
+  // 카카오맵을 못 쓸 때의 그림. 크기와 방향은 실제 비율
+  function plainMap(r, rings, v) {
+    const cos = Math.cos(r.calc.lat * Math.PI / 180), top = rings.at(-1).km, z = (top < 1000 ? top : Math.max(50, ...v.map(x => x.d))) / 50, pos = p => [(p.lon - r.calc.lon) * 111.195 * cos / z, -(p.lat - r.calc.lat) * 111.195 / z];
+    const g = el('svg', { viewBox: '-56 -56 112 112', role: 'img', 'aria-label': '구급차 중심 반경 원과 병원 위치' });
+    const drawn = rings.filter(o => o.km < 1000); for (const o of [...drawn].reverse()) g.append(el('circle.ring.' + o.state, { r: o.km / z }));
+    for (const x of [...v].reverse()) { const [a, b] = pos(x); if (Math.hypot(a, b) > 55) continue; const t = el('text'); t.textContent = x.no ?? ''; g.append(el(`g.pin.lv${x.lv ?? 0}.${x.st}`, { transform: `translate(${a.toFixed(2)} ${b.toFixed(2)})`, onclick: () => show(x.id) }, x.st === 'yes' ? el('path.star', { d: 'M0.00 -5.00L1.53 -2.10L4.76 -1.55L2.47 0.80L2.94 4.05L0.00 2.60L-2.94 4.05L-2.47 0.80L-4.76 -1.55L-1.53 -2.10z' }) : el('circle', { r: x.no ? 2.7 : 1.8 }), t)); }
+    for (const o of drawn) { const t = el('text.rt.' + o.state, { y: -o.km / z + 1 }); t.textContent = `${o.km}km`; g.append(t); }
+    const [a, b] = pos(r.amb); g.append(el('path.amb', { d: 'M0-3 2.4 2.4 0 1.2-2.4 2.4Z', transform: `translate(${a.toFixed(2)} ${b.toFixed(2)})` }));
+    return g;
+  }
+  let K = null; loadKakao().then(k => { K = k; if (!k) toast('카카오맵을 불러오지 못해 그림으로 보여 줍니다.'); if (k && roomId) draw(); });
+  function drawMap(r, v) {
+    const rings = L.rings(r, H, V());
+    if (K) (shell.kmap ??= makeMap(K, shell.map, show))(r, rings, v); else shell.map.replaceChildren(plainMap(r, rings, v));
+    const now = rings.find(o => o.state === 'open'), last = rings.at(-1);
+    const kind = graded && lv.length < 4 ? [1, 2, 3, 4].filter(x => lv.includes(x)).map(x => L.LEVEL[x]).join('·') : '병원', where = o => o.km === 1000 ? '전국' : `${o.km}km 안`;
+    shell.state.textContent = now ? `지금 ${where(now)}${now.km === 1000 ? '에서' : '을'} 찾는 중 · ${kind} ${now.n}곳 중 ${now.no}곳 수용 불가` : last.state === 'full' ? `${where(last)} ${kind}${/센터$/.test(kind) ? '가' : '이'} 모두 수용 불가입니다` : `${where(last)}에 ${kind}${/센터$/.test(kind) ? '가' : '이'} 없습니다`;
+    if (S.offline()) shell.state.textContent = '연결이 끊겨 지금 상태가 아닐 수 있습니다';
+    shell.state.classList.toggle('bad', !now || S.offline());
+  }
+  function show(id) { tab = 'list'; draw(); const n = shell.rows.get(id)?.n; if (!n) return; n.scrollIntoView({ block: 'center' }); n.classList.add('flash'); setTimeout(() => n.classList.remove('flash'), 1500); }
+  function drawList(r, v) {
+    // 바뀐 줄만 새로 그려 누르는 도중 버튼이 사라지지 않게 한다
+    const focus = document.activeElement?.dataset?.f, live = new Set(v.map(x => x.id));
+    for (const [id, o] of shell.rows) if (!live.has(id)) { o.n.remove(); shell.rows.delete(id); }
+    v.forEach((x, i) => {
+      const sig = JSON.stringify([x.no, x.min, x.d.toFixed(0), x.call, x.mine, x.dim, x.isNew, x.out, x.wait, x.km, hot[x.id]]); let o = shell.rows.get(x.id);
+      if (o?.sig !== sig) { const n = row(x, r); o?.n.replaceWith(n); shell.rows.set(x.id, o = { n, sig }); }
+      if (shell.ul.children[i] !== o.n) shell.ul.insertBefore(o.n, shell.ul.children[i] ?? null);
+    });
+    if (focus && document.activeElement === document.body) document.querySelector(`[data-f="${focus}"]`)?.focus({ preventScroll: true });
+    const left = v.filter(x => !x.out && x.min === undefined && x.st !== 'no' && !x.wait && !x.noRoad).length;
+    shell.more.hidden = !left; shell.more.textContent = `다음 ${Math.min(L.C.MORE_N, left)}곳 시간 보기 (시간 미확인 ${left}곳)`;
+    shell.info.textContent = r.dept ? `번호는 소요시간 순서입니다. '${r.dept} 등록'은 과목이 있다는 뜻이며 지금 진료된다는 뜻은 아닙니다.` : '번호는 소요시간 순서입니다.';
+  }
+  function drawArea(r) {
+    const people = Object.values(r.people), can = L.canAssign(r, me), joined = !!L.stage(r).join, cov = L.coverage(r, H, V()), room = `${r.sido} 구급상황관리센터`, away = !people.some(p => p.org === room);
+    shell.area.replaceChildren(el('p.sub', {}, can ? '권역마다 맡을 참가자를 누르세요. 한 권역을 여러 명이 맡아도 됩니다.' + (away ? ` ${room}은 이 방에 들어오면 누를 수 있습니다.` : '') : joined ? '중앙구급상황관리센터가 합류해 담당을 지정합니다.' : me.role === 'chief' ? `지금은 ${r.sido} 구급상황관리센터가 지정합니다. '지원 시작'을 누르면 중앙구급상황관리센터가 지정합니다.` : `담당은 ${r.sido} 구급상황관리센터가 지정합니다.`),
+      ...cov.map(c => el(`div.area.${c.state}`, {}, el('strong', {}, `${c.area} · 병원 ${c.n}곳`), L.AREAS[c.area]?.length > 1 && el('span.sub', {}, ` ${L.AREAS[c.area].join('·')}`), c.state === 'none' ? el('p.s-calling', {}, '미배정: 전화할 사람이 없습니다') : c.state === 'many' && el('p.sub', {}, `${c.pids.length}명이 함께 맡습니다`),
+        el('div.line', {}, can ? people.map(p => { const on = c.pids.includes(p.pid); return el('button.chip', { 'aria-pressed': String(on), 'data-f': c.area + p.pid, onclick: () => S.act('assign', c.area, p.pid, !on) }, `${p.org} ${p.name}`); }).concat(away ? el('button.chip', { disabled: true }, `${room} (아직 안 들어옴)`) : []) : c.pids.map(p => `${r.people[p].org} ${r.people[p].name}`).join(', ')))),
+      el('h2', { style: 'margin-top:14px' }, '담당 변경 기록'), r.assignLog.length ? el('ul.log', {}, [...r.assignLog].reverse().map(a => el('li', {}, `${time(a.at)} ${a.by}: ${a.area} 담당 ${a.on ? '지정' : '해제'} → ${a.to}`))) : el('p.sub', {}, '아직 없습니다.'));
+    const bad = cov.filter(c => c.state === 'none').length, t = shell.tabs[1]; t.textContent = bad ? `담당 (확인 ${bad})` : '담당';
+  }
+  function drawStage(r) {
+    const s = L.stage(r), can = a => L.canMark(r, a, me);
+    // 50km 안이 다 안 되면 중앙구급상황관리센터를 부르라고 알린다. 넘기는 것은 사람이 누른다
+    const stuck = can('help') && L.rings(r, H, { ...V(), km: [50] })[0].state !== 'open';
+    const sig = JSON.stringify([s, stuck, ago(s.help?.at ?? r.made), me.pid]); if (shell.stageSig === sig) return; shell.stageSig = sig;
+    const press = (act, t, cls = '') => can(act) && el('button' + cls, { 'data-f': 'step' + act, onclick: async () => { if (await S.act('mark', act) === false) toast('이미 다른 사람이 눌렀거나 누를 수 없습니다.'); } }, t);
+    const dot = (on, t, sub) => el(`li.${on ? 'on' : ''}`, {}, el('b', {}, t), sub && el('span.sub', {}, sub)), when = x => x && `${time(x.at)} ${x.by}`;
+    shell.stage.replaceChildren(...[el('ol.flow', {}, dot(true, '구급대 요청', `${time(r.made)} ${r.unit}`), dot(s.take, '시도 처리', when(s.take)), dot(s.help, '중앙 지원 요청', when(s.help)), dot(s.join, '중앙 합류', when(s.join))),
+      stuck && el('p.s-calling', {}, `50km 안에 받아 줄 병원이 없습니다. 중앙구급상황관리센터 지원을 요청하세요.`),
+      el('div.line', {}, press('take', '우리가 처리', '.go'), press('help', '중앙구급상황관리센터 지원 요청', stuck || s.take ? '.go' : ''), press('cancel', '지원 요청 취소'), press('join', '지원 시작', '.go'))].filter(Boolean));
+  }
+  function drawGps(r) {
+    const { acc, at } = r.amb, mine = r.owner === S.self().pid, old = acc !== undefined && S.clock(r) - at > L.GPS_OLD_MS, n = Math.floor((S.clock(r) - at) / 60000);
+    const err = mine && gps.error, sig = JSON.stringify([acc, old, n, err]); if (shell.gpsSig === sig) return; shell.gpsSig = sig;
+    shell.gps.replaceChildren(...[acc === undefined ? el('p.sub', {}, '구급차 위치: 시험용 위치(실제 아님)') : el('p' + (old || acc > 500 ? '.s-calling' : '.sub'), {}, `구급차 위치: 실제 위치 · 오차 약 ${acc < 1000 ? `${acc}m` : `${(acc / 1000).toFixed(1)}km`} · ${n < 1 ? '방금' : `${n}분 전`}`),
+      old && el('p.s-calling', {}, mine ? '새 위치를 보내지 못하고 있습니다.' : '새 위치가 오지 않습니다. 구급대 휴대폰 화면이 꺼졌거나 앱이 닫혔을 수 있습니다.'), err && el('p.s-calling', {}, err), (err || (old && mine)) && el('button', { onclick: () => { gps.now(); toast('위치를 다시 찾습니다.'); } }, '위치 다시 받기')].filter(Boolean));
+    if (shell.move) shell.move.hidden = acc !== undefined;    // 실제 위치를 쓰는 방에서는 이동 연습을 감춘다
+  }
+  function drawRest(r) {
+    const stick = shell.msgs.scrollTop + shell.msgs.clientHeight >= shell.msgs.scrollHeight - 8;
+    shell.msgs.replaceChildren(...r.chat.map(c => el('li', {}, el('span.sub', {}, `${time(c.at)} ${c.by} `), c.text))); if (stick) shell.msgs.scrollTop = 1e9;
+    if (tab === 'chat' && !document.hidden) markRead(r);
+    const news = unread(r), t = shell.tabs[2]; t.textContent = news ? `채팅 (새 ${news})` : '채팅'; t.classList.toggle('has', news > 0);
+    shell.logs.replaceChildren(el('div.line', {}, el('p.sub.grow', {}, '버튼을 누른 기록이며 실제 통화 여부의 증명이 아닙니다.'), el('button', { onclick: save, disabled: !r.log.length }, '엑셀용 파일 받기')),
+      el('ul.log', {}, [...r.log].reverse().map(l => el('li', {}, `${H.find(h => h.id === l.hid).name} · ${l.org} ${l.name} · 전화 ${time(l.pressed)} · ${l.result ? `${L.RES[l.result]} ${time(l.ended)}` : '결과 없음'}${l.reopened ? ` · ${time(l.reopened)} 고침` : ''}`))));
+    shell.logs.append(el('h2', { style: 'margin-top:14px' }, '처리 단계 기록'), el('ul.log', {}, el('li', {}, `${time(r.made)} ${r.unit}: 병원 선정 요청`), (r.steps ?? []).map(s => el('li', {}, `${time(s.at)} ${s.by}: ${L.STEP[s.act]}`))));
+    if (shell.drive) { shell.drive.textContent = driving ? '멈추기' : '계속 이동'; shell.calls.textContent = `길찾기 호출 ${r.calls}회 · 위치 계산 ${time(r.calc.at)} (1km 이동을 1분으로 계산)`; }
+  }
+
+  let held = false, late = false;                    // 손가락이 눌려 있는 동안에는 화면을 바꾸지 않는다
+  function draw() {
+    if (held) { late = true; return; }
+    if (!roomId) return drawHome();
+    const r = S.get(roomId);
+    if (asking && !myCall(r, asking)) { asking = ''; $('#ask').close(); }   // 목록에서 이미 눌렀거나 상황실이 고쳤다
+    if (!r) { toast('방이 닫혔습니다.'); return leave(); }
+    if (!r.calc) return;
+    if (!shell) build(r);
+    const more = L.grow(r, H, V(), pick().off);
+    if (more.length) { pick().km.push(...more); toast(`켜 둔 반경에 갈 수 있는 병원이 없어 ${kmName(more.at(-1))}까지 넓혔습니다.`); setTimeout(() => S.poke()); }
+    for (const b of shell.lv) b.setAttribute('aria-pressed', String(lv.includes(shell.lv.indexOf(b) + 1)));
+    for (const b of shell.km) b.setAttribute('aria-pressed', String(pick().km.includes(KMS[shell.km.indexOf(b)])));
+    const v = L.rows(r, H, S.self(), S.clock(r), order, V()); order = v.map(x => x.id);
+    drawMap(r, v); drawList(r, v); getHot(r, v); drawArea(r); drawStage(r); drawGps(r); drawRest(r);
+    for (const t of shell.tabs) t.setAttribute('aria-selected', String(t.dataset.k === tab));
+    for (const k in shell.pages) shell.pages[k].hidden = k !== tab;
+  }
+  const release = () => { clearTimeout(release.t); held = false; if (late) { late = false; draw(); } };
+  addEventListener('pointerdown', () => { held = true; clearTimeout(release.t); release.t = setTimeout(release, 1500); }, true);   // 뗀 신호가 안 오는 경우(선택 상자) 대비
+  for (const e of ['pointerup', 'pointercancel']) addEventListener(e, () => setTimeout(release), true);
+  addEventListener('hashchange', openLink);
+  const opt = { H, route, KEY, who: () => me, draw, toast, view: V, server, listKey: () => passes()[place()]?.list };
+  S = relay?.db ? liveStore({ ...opt, db: relay.db }) : localStore(opt);
+
+  $('#what').textContent = real ? `실제 병원 ${H.length}곳(국립중앙의료원, ${real.at} 받음) · ${live ? '소요시간은 카카오 길찾기' : '소요시간은 가짜'}${relay?.db ? (globalThis.HOSP ? ' · 시험판' : ' · 실시간 공유 시험(이 컴퓨터 안)') : ''}${relay?.sample ? ' · 핫라인은 가짜 번호' : ''}` : '가짜 병원·번호·소요시간';
+  const who = $('#who'); fillWho();
+  $('#mine').addEventListener('click', () => { editing = 'edit'; after = null; leave(); fillWho(); });
+  who.addEventListener('change', () => { after = null; if (who.value === 'new') { editing = 'new'; leave(); fillWho(); } else choose(find(who.value)); });
+  $('#ask').addEventListener('close', e => { if (!e.target.open) { e.target.replaceChildren(); asking = ''; } });
+  // 새로 고치면 보던 방으로, 통화 중에 앱이 닫혔으면 전화하던 방으로 돌아간다
+  async function resume() {
+    if (!sessionStorage.getItem('who')) { const p = (() => { try { return JSON.parse(localStorage.getItem('hosp-call')); } catch { return null; } })(), u = find(p?.who); if (u) { me = u; fillWho(); } }
+    const p = calling.get(), room = sessionStorage.getItem('room') ?? p?.room; if (!room) return home();
+    const why = await enter(room); if (why && !why.startsWith('연결') && p?.room === room) calling.clear();
+  }
+  if (!openLink()) resume();
+})();
