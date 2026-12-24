@@ -3,9 +3,10 @@
   const { USERS } = SAMPLE, real = globalThis.REAL, H = real?.H ?? SAMPLE.H;
   // 공개판은 js/config.js가 서버 주소를 HOSP로 준다. 이 컴퓨터에서는 서버에 묻는다
   // 병원자료/서버.mjs로 열었고 카카오 키가 있으면 진짜 소요시간, 아니면 가짜
-  const relay = globalThis.HOSP ?? (real && await fetch('/route/status', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null)), live = !!relay?.ready;
+  const relay = globalThis.HOSP ?? (real && await fetch('/route/status', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null)), live = !!relay?.ready, practice = !relay?.db || !!relay.sample;   // practice = 지어낸 번호로 하는 연습. 전화를 실제로 걸지 않는다
   const route = live ? null : SAMPLE.route, KEY = live ? 'hosp-guide-live' : real ? 'hosp-guide-real' : 'hosp-guide-sample';
-  const DEPTS = [...new Set([...SAMPLE.DEPTS, ...H.flatMap(h => h.depts).sort((a, b) => a.localeCompare(b, 'ko'))])];
+  // 병원 자료에는 과목이 53가지지만 구급대가 고를 것은 이송 때 찾는 13가지만 둔다. 병원에 등록된 과목 자료는 그대로다
+  const DEPTS = ['내과', '외과', '산부인과', '소아청소년과', '신경외과', '신경과', '심장혈관흉부외과', '정형외과', '안과', '이비인후과', '성형외과', '비뇨의학과', '정신건강의학과'].filter(d => H.some(h => h.depts.includes(d)));
   const $ = s => document.querySelector(s);
   const SVG = 'http://www.w3.org/2000/svg';
   // 글자는 모두 textContent로 넣는다(채팅·이름에 태그가 있어도 실행되지 않는다)
@@ -67,7 +68,7 @@
   function drawOpen() {                              // 비밀번호를 안 쓸 때: 묻지 않고 바로 들어간다
     const p = place(); if ($('#login')?.dataset.p === p) return;
     const why = el('p.sub', { role: 'alert' }, '연결하는 중…'), again = el('button', { hidden: true, onclick: () => go() }, '다시 하기'), go = async () => { again.hidden = true; why.textContent = '연결하는 중…'; const s = await login(p); if (s) { why.textContent = s; again.hidden = false; } };
-    $('#app').replaceChildren(el('h1', { style: 'margin-bottom:14px' }, '병원길라잡이'), el('section.card', { id: 'login', 'data-p': p }, why, again)); go();
+    first(...SLOGAN, el('section.card', { id: 'login', 'data-p': p }, why, again)); go();
   }
   function drawLogin() {
     if (free()) return drawOpen();
@@ -77,8 +78,8 @@
       e.preventDefault(); why.textContent = ''; if (!code.value.trim()) { why.textContent = '비밀번호를 넣어 주세요.'; return; }
       const bad = await login(p, code.value); if (bad) { why.textContent = bad; code.select(); }
     };
-    $('#app').replaceChildren(el('h1', { style: 'margin-bottom:14px' }, '병원길라잡이'), el('section.card', { id: 'login', 'data-p': p }, el('h2', {}, `${{ amb: `${me.sido} 구급대`, deputy: `${me.sido} 구급상황관리센터`, chief: '중앙구급상황관리센터' }[me.role]} 비밀번호`),
-      el('p.sub', {}, '이 기기에서 한 번만 넣으면 비밀번호가 바뀔 때까지 다시 묻지 않습니다.'), el('form.line', { onsubmit: go, style: 'margin-top:10px' }, code, el('button.go', {}, '확인')), why));
+    first(...SLOGAN, el('section.card', { id: 'login', 'data-p': p }, el('h2', {}, `${{ amb: `${me.sido} 구급대`, deputy: `${me.sido} 구급상황관리센터`, chief: '중앙구급상황관리센터' }[me.role]} 비밀번호`),
+      el('p.sub', {}, '이 기기에서 한 번만 넣으면 비밀번호가 바뀔 때까지 다시 묻지 않습니다.'), el('form.line', { onsubmit: go, style: 'margin-top:10px' }, code, el('button.go.main', {}, '확인')), why));
   }
 
   let S;                                             // 저장소. 로컬(store-local.js) 또는 Firebase(store-live.js)
@@ -119,7 +120,7 @@
       const done = await S.act('result', p.hid, st); if (done === null) return setTimeout(askCall, 3000);   // 저장이 안 됐으면 다시 묻는다
       calling.clear(); if (done !== false && st === 'no') offerNext(p.hid);
     };
-    dialog(`${h.name}, 받아 준다고 했나요?`, real ? '시연이라 실제로 걸지 않고, 통화가 끝났다고 보고 묻습니다.' : '통화 결과를 누르면 모두에게 바로 보입니다.',
+    dialog(`${h.name}, 받아 준다고 했나요?`, real && practice ? '시연이라 실제로 걸지 않고, 통화가 끝났다고 보고 묻습니다.' : '통화 결과를 누르면 모두에게 바로 보입니다.',
       [['수용 불가', () => answer('no'), 'no'], ['수용 가능', () => answer('yes'), 'yes'], ['아직 통화 중'], hot[p.hid]?.length > 1 && ['다른 번호로 걸기', () => pickTel(h)]].filter(Boolean));
     $('#ask').classList.add('big'); asking = p.hid;
   }
@@ -150,6 +151,9 @@
     who.replaceChildren(...people().map(u => el('option', { value: u.pid, selected: u.pid === me.pid && !editing }, `${u.role === 'amb' ? '구급대 · ' : ''}${u.org}${own ? ` ${u.name}` : ''}`)), ...(own ? [el('option', { value: 'new', selected: editing === 'new' || !me.pid }, '+ 새로 등록')] : []));
     $('#mine').hidden = !own || !me.pid || !!editing;
   }
+  // 방에 들어가기 전 화면(등록·비밀번호·방 목록)은 모두 이 틀에 그린다
+  const first = (title, sub, ...box) => $('#app').replaceChildren(el('div.first', {}, el('div.hero', {}, el('h1', {}, title), el('p', {}, sub)), el('div.desk', {}, box)));
+  const SLOGAN = ['같은 병원에 두 번 전화하지 않게', '병원 전화 결과를 구급대와 센터가 함께 봅니다.'];
   function drawPerson() {
     const old = editing === 'edit' ? me : null, key = old?.pid ?? 'new'; if ($('#person')?.dataset.p === key) return;   // 적는 도중 지워지지 않게
     const role = el('select', { id: 'p-role', disabled: !!old }, [['amb', '구급대'], ['deputy', '시도 구급상황관리센터'], ['chief', '중앙구급상황관리센터']].map(([v, t]) => el('option', { value: v, selected: v === old?.role }, t)));
@@ -157,6 +161,8 @@
     const input = (id, v, hint) => el('input', { id, value: v, maxlength: 20, autocomplete: 'off', placeholder: hint }), unit = input('p-unit', !old || old.role === 'deputy' ? '' : old.role === 'amb' ? old.org.slice(old.sido.length + 1) : old.org, ''), name = input('p-name', old?.name ?? '', '예: 홍길동'), why = el('p.s-no', { role: 'alert' });
     const line = (t, n) => el('label.field', {}, el('span', {}, t), n), a = line('시도', sido), b = line('소속', unit);
     const fit = () => { a.hidden = role.value === 'chief'; b.hidden = role.value === 'deputy'; unit.placeholder = role.value === 'chief' ? '예: 중앙구급상황관리센터' : '예: 천안구급대'; }; role.addEventListener('change', fit); fit();
+    const pick = el('div.roles', { role: 'group', 'aria-label': '역할' }, [['amb', '', '구급대'], ['deputy', '시도 ', '구급상황관리센터'], ['chief', '중앙', '구급상황관리센터']].map(([v, a, t]) => el('button', { type: 'button', 'data-r': v, disabled: !!old, onclick: () => { role.value = v; role.dispatchEvent(new Event('change')); } }, a && el('span', {}, a), t)));
+    const mark = () => { for (const x of pick.children) x.setAttribute('aria-pressed', x.dataset.r === role.value); }; role.addEventListener('change', mark); mark(); role.hidden = true;
     const save = e => {
       e.preventDefault(); const p = L.person({ role: role.value, sido: sido.value, unit: unit.value, name: name.value }); if (typeof p === 'string') { why.textContent = p; return; }
       const u = { pid: old?.pid ?? newId(8), ...p }; setPeople(old ? people().map(x => x.pid === u.pid ? u : x) : [...people(), u]); choose(u);
@@ -165,16 +171,17 @@
       if (Object.keys(localStorage).some(k => k.startsWith('hosp-id-') && k.endsWith(`-${me.pid}`)) && me.role === 'amb') { why.textContent = '열어 둔 환자 방이 있습니다. 먼저 방을 닫아 주세요.'; return; }
       dialog('이 기기에서 지울까요?', `${me.org} ${me.name} 등록을 지웁니다. 다시 쓰려면 새로 등록해야 합니다.`, [['취소'], ['지우기', () => { const p = place(), rest = people().filter(x => x.pid !== me.pid); setPeople(rest); me = rest[0] ?? NOBODY; if (!rest.some(x => x.role === { 구급대: 'amb', 구급상황관리센터: 'deputy', 중앙구급상황관리센터: 'chief' }[p.split(' ')[0]] && p.endsWith(x.sido))) setPass(p); choose(rest[0]); }, 'no']]);
     };
-    $('#app').replaceChildren(el('h1', { style: 'margin-bottom:14px' }, '병원길라잡이'), el('section.card', { id: 'person', 'data-p': key }, el('h2', {}, old ? '내 정보 고치기' : '누구인지 적어 주세요'),
+    first(...SLOGAN, el('section.card', { id: 'person', 'data-p': key }, el('h2', {}, old ? '내 정보 고치기' : '누구인지 적어 주세요'),
       el('p.sub', {}, old ? '이미 들어간 방에는 예전 이름이 그대로 남습니다.' : '방에 들어가면 다른 참가자에게 소속과 이름이 보입니다. 전화한 기록에도 남습니다.'),
-      el('form', { onsubmit: save }, line('역할', role), a, b, line('이름', name), why, el('div.line', { style: 'margin-top:12px' }, el('button.go', {}, old ? '고치기' : '다음'), me.pid && el('button', { type: 'button', onclick: () => choose(me) }, '취소'), old && el('button', { type: 'button', onclick: drop }, '이 기기에서 지우기')))));
+      el('form', { onsubmit: save }, role, pick, a, b, line('이름', name), why, el('div.line', { style: 'margin-top:18px' }, el('button.go.main', {}, old ? '고치기' : '다음'), me.pid && el('button', { type: 'button', onclick: () => choose(me) }, '취소'), old && el('button', { type: 'button', onclick: drop }, '이 기기에서 지우기')))));
   }
   let locating = false;
   async function request() {                         // 병원 선정 요청: 지금 위치를 잡아 방을 만든다. 가짜 위치로 몰래 바꾸지 않고 꼭 묻는다
     if (locating) return; const dept = $('#dept').value, make = async at => { const id = await S.create({ dept, at }); if (id) enter(id); else toast('방을 만들지 못했습니다.'); };
-    if (!own || $('#fake').checked) return make(me.at);
+    if (!own || $('#fake')?.checked) return make(me.at);
     locating = true; draw(); let at, why; try { at = await gps.once(); if (L.fix(null, at) === 'out') { why = '한국 밖 위치가 잡혔습니다.'; at = null; } } catch (e) { why = e.message; } locating = false; if (roomId) return; draw();
-    const again = () => request(); if (!at) return dialog('위치를 받지 못했습니다', `${why} 시험용 위치로 만들면 ${me.sido}의 정해진 곳에서 시작합니다.`, [['다시 찾기', again, 'go'], ['시험용 위치로 만들기', () => make(me.at)], ['취소']]);
+    const again = () => request(); if (!at && !practice) return dialog('위치를 받지 못했습니다', `${why} 휴대폰 설정에서 위치를 켜고 다시 눌러 주세요.`, [['다시 찾기', again, 'go'], ['취소']]);
+    if (!at) return dialog('위치를 받지 못했습니다', `${why} 시험용 위치로 만들면 ${me.sido}의 정해진 곳에서 시작합니다.`, [['다시 찾기', again, 'go'], ['시험용 위치로 만들기', () => make(me.at)], ['취소']]);
     if (at.acc > 1000) return dialog('위치가 정확하지 않습니다', `실제와 약 ${(at.acc / 1000).toFixed(1)}km까지 다를 수 있어, 가까운 병원 순서가 틀릴 수 있습니다.`, [['다시 찾기', again, 'go'], ['그대로 만들기', () => make(at)], ['취소']]);
     make(at);
   }
@@ -187,8 +194,8 @@
       const dept = el('select', { id: 'dept' }, el('option', { value: '' }, '과목 지정 안 함'), DEPTS.map(d => el('option', { value: d }, d)));
       const keep = $('#dept')?.value; if (keep) dept.value = keep; const fake = el('input', { id: 'fake', type: 'checkbox' }); fake.checked = !!$('#fake')?.checked;
       box.push(el('section.card', {}, el('h2', {}, '새 환자 방 만들기'), el('p.sub', {}, '방을 만들면 시도 구급상황관리센터에 병원 선정 요청으로 올라갑니다. 환자 이름이나 연락처는 적지 않습니다.'),
-        el('div.line', { style: 'margin-top:10px' }, el('label.line', {}, '필요한 과목', dept), el('button.go', { onclick: request, disabled: locating }, locating ? '위치 찾는 중…' : '병원 선정 요청')),
-        own && el('label.check', {}, fake, `시험용 위치 쓰기(${me.sido}의 정해진 곳에서 시작, 이동 연습 가능)`)));
+        el('div.make', {}, el('label.field', {}, el('span', {}, '필요한 과목'), dept), el('button.go.main', { onclick: request, disabled: locating }, locating ? '위치 찾는 중…' : '병원 선정 요청')),
+        own && practice && el('label.check', {}, fake, `시험용 위치 쓰기(${me.sido}의 정해진 곳에서 시작, 이동 연습 가능)`)));
     }
     const title = { amb: '내 환자 방', deputy: `${me.sido} 환자 방`, chief: '전국 환자 방' }[me.role];
     box.push(el('section.card', {}, el('h2', {}, `${title} ${rooms.length}곳`), rooms.length ? el('div.rooms', {}, rooms.map(r => {
@@ -197,7 +204,7 @@
       return el(`button.${hot ? 'hot' : ''}`, { onclick: () => enter(r.id) }, el('div', {}, hot && el('span.call', {}, hot), `${r.unit} · ${r.dept || '과목 지정 안 함'} · ${time(r.made)}`, news > 0 && el('span.news', {}, `새 채팅 ${news}`)), el(`div.stage.${at}`, {}, stageText(r)), el('div.sub', {}, `전화 중 ${n('calling')} · 수용 불가 ${n('no')} · 수용 가능 ${n('yes')}`));
     })) : el('p.sub', {}, me.role === 'amb' ? '아직 만든 방이 없습니다.' : '열린 방이 없습니다. 구급대 역할로 방을 만들면 여기에 나타납니다.')));
     if (own && me.admin) { box.push(el('section.card', {}, el('div.line', {}, el('div.grow', {}, el('h2', { style: 'margin:0' }, '핫라인 번호 확인'), el('p.sub', {}, waiting ? `틀렸다고 알려 온 번호가 ${waiting}건 있습니다.` : '틀렸다고 알려 온 번호를 확인하고 바꿉니다.')), el(`button.${waiting ? 'go' : ''}`, { onclick: showFix }, waiting ? `확인할 번호 ${waiting}건` : '열기')))); countFix(); }
-    $('#app').replaceChildren(el('h1', { style: 'margin-bottom:14px' }, '병원길라잡이'), ...box);
+    first(me.org, own ? me.name : '병원 전화 결과를 함께 봅니다.', ...box); $('.first').classList.add('in');
   }
 
   // ── 방 화면 ──
@@ -217,7 +224,7 @@
         el('form.line', { style: 'margin-top:10px', onsubmit: e => { e.preventDefault(); const text = input.value.trim(); if (!text) return; input.value = ''; S.act('chat', text).then(x => { if (!x && !input.value) input.value = text; }); } }, input, el('button.go', {}, '보내기'))),
     };
     s.gps = el('div.gps');
-    const mine = r.owner === S.self().pid, move = s.move = mine && el('div', {}, el('h2', { style: 'margin-top:12px' }, '구급차 이동 (시연)'), el('div.line', {},
+    const mine = r.owner === S.self().pid, move = s.move = mine && practice && el('div', {}, el('h2', { style: 'margin-top:12px' }, '구급차 이동 (시연)'), el('div.line', {},
       el('select', { 'aria-label': '이동 방향', onchange: e => { heading = Number(e.target.value); } }, ['북쪽', '동쪽', '남쪽', '서쪽'].map((t, i) => el('option', { value: i * 90, selected: heading === i * 90 }, t))),
       el('button', { onclick: step }, '1km 이동'),
       s.drive = el('button', { onclick: () => { if (driving) { clearInterval(driving); driving = null; } else { let n = 1; driving = setInterval(() => { if (++n > DRIVE_KM) { clearInterval(driving); driving = null; toast(`시연이라 ${DRIVE_KM}km에서 멈췄습니다.`); return draw(); } step(); }, 1500); step(); } draw(); } })), s.calls = el('p.sub', { style: 'margin-top:6px' }));
@@ -280,6 +287,7 @@
   }
   async function call(h, to) {
     const nums = hot[h.id] ?? []; if (!to && nums.length > 1) return pickTel(h); to ??= nums[0];
+    if (!practice && !(to?.n ?? h.tel)) return toast('전화번호가 없는 병원입니다.');
     if (!myCall(S.get(roomId), h.id)) {              // 내가 이미 전화 중이면 번호만 바꿔 다시 건다
       const got = await S.act('claim', h.id); if (got === null) return;   // 연결 끊김은 저장소가 알린다
       if (!got) return toast('다른 곳에서 먼저 맡은 병원입니다.');
@@ -288,10 +296,10 @@
     const tel = to?.n ?? h.tel;
     // 구급대는 휴대폰으로 걸고 돌아온다. 상황실이 책상 전화로 걸 때는 묻지 않는다
     const phone = matchMedia('(pointer: coarse)').matches; if (phone || me.role === 'amb') calling.set({ room: roomId, hid: h.id, who: me.pid, at: Date.now() });
-    if (real && me.role === 'amb') setTimeout(askCall, 1500);
-    if (real) return toast(`시연 중이라 실제로 걸지 않습니다. ${to ? KIND[to.k] : '응급실 번호'} ${tel || '없음'}`);   // 연습하다 진짜 응급실로 전화가 가지 않게
+    if (real && practice && me.role === 'amb') setTimeout(askCall, 1500);
+    if (real && practice) return toast(`시연 중이라 실제로 걸지 않습니다. ${to ? KIND[to.k] : '응급실 번호'} ${tel || '없음'}`);   // 연습하다 진짜 응급실로 전화가 가지 않게
     if (phone) location.href = 'tel:' + tel;
-    else toast(`휴대폰에서는 전화 앱에 ${tel} 번호가 입력되어 열립니다.`);
+    else toast(`${to ? KIND[to.k] : '응급실 번호'} ${tel}번으로 거세요.`);
   }
   // 핫라인: 상황실이 들어온 방에서만 서버가 준다. 이 화면의 기억에만 두고 방을 나가면 지운다
   let hot = {}, hotAsked = new Set(), hotBusy = false, hotWait = 0;
@@ -424,7 +432,7 @@
   const opt = { H, route, KEY, who: () => me, draw, toast, view: V, server, listKey: () => passes()[place()]?.list };
   S = relay?.db ? liveStore({ ...opt, db: relay.db }) : localStore(opt);
 
-  $('#what').textContent = real ? `실제 병원 ${H.length}곳(국립중앙의료원, ${real.at} 받음) · ${live ? '소요시간은 카카오 길찾기' : '소요시간은 가짜'}${relay?.db ? (globalThis.HOSP ? ' · 시험판' : ' · 실시간 공유 시험(이 컴퓨터 안)') : ''}${relay?.sample ? ' · 핫라인은 가짜 번호' : ''}` : '가짜 병원·번호·소요시간';
+  $('#what').textContent = real ? `실제 병원 ${H.length}곳(국립중앙의료원, ${real.at} 받음) · ${live ? '소요시간은 카카오 길찾기' : '소요시간은 가짜'}${relay?.db ? (!practice || globalThis.HOSP ? '' : ' · 실시간 공유 시험(이 컴퓨터 안)') : ''}${relay?.sample ? ' · 핫라인은 가짜 번호' : ''}` : '가짜 병원·번호·소요시간';
   const who = $('#who'); fillWho();
   $('#mine').addEventListener('click', () => { editing = 'edit'; after = null; leave(); fillWho(); });
   who.addEventListener('change', () => { after = null; if (who.value === 'new') { editing = 'new'; leave(); fillWho(); } else choose(find(who.value)); });

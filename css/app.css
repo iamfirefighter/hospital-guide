@@ -106,3 +106,20 @@ dialog.big { width: min(440px, 94vw); } dialog.big h2 { font-size: 21px; } dialo
 .act:has(.other) button { min-height: 36px; } dialog.big .line button:nth-child(4) { grid-column: 1 / -1; min-height: 48px; }
 @media (max-width: 599px) { .act:has(.other) button { min-height: 44px; } .tel .plus { display: block; } }
 #info .fixes .line { position: static; padding: 0; margin-top: 8px; } .wrong { margin-right: auto; font-size: 14px; } .fixes { list-style: none; margin: 0; padding: 0; } .fixes li { border-bottom: 1px solid var(--line); padding: 10px 0; } .chg { font-size: 17px; margin: 4px 0; } .check[hidden] { display: none; }
+/* ── 겉모습: 산악길라잡이처럼 어두운 위아래 막대와 주황 버튼 ── */
+:root { --bar: #0a1128; --amber: #f3a127; }
+body { min-height: 100vh; display: flex; flex-direction: column; } main { width: 100%; flex: 1; }
+.demo { background: var(--bar); border: 0; color: #fff; padding: 8px 12px; gap: 6px 8px; } .brand { margin-right: auto; font-size: 17px; font-weight: 800; line-height: 1.15; }
+.demo select, .demo button, .demo .guide { background: #1b2440; border-color: #46527a; color: #fff; border-radius: 10px; font-size: 14px; padding: 0 10px; } .demo select { flex: 0 1 auto; min-width: 0; max-width: 34vw; }
+#what { background: var(--bar); color: #c3cbe2; font-size: 12px; text-align: center; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); }
+.go.main { background: var(--amber); border-color: var(--amber); color: #1a1204; min-height: 54px; padding: 0 24px; border-radius: 12px; font-size: 18px; font-weight: 800; } .go.main:disabled { opacity: .6; }
+body:has(.first) { background: var(--bar); } main:has(.first) { padding: 0; }
+.first { display: grid; grid-template-columns: minmax(0, 1fr); }
+.hero { color: #fff; padding: 26px 18px 22px; } .hero h1 { font-size: min(5.7vw, 28px); line-height: 1.25; } .hero p { font-size: 15px; margin-top: 4px; color: #dfe4f3; } .in .hero { padding: 16px 18px; } .in .hero h1 { font-size: 22px; }
+.desk { padding: 0 12px 20px; } .desk .card { border: 0; border-radius: 18px; padding: 20px 18px; margin-bottom: 12px; } .desk h2 { font-size: 19px; }
+.first .field { grid-template-columns: minmax(0, 1fr); gap: 5px; max-width: none; margin-top: 14px; font-size: 14px; } .first input:not([type=checkbox]), .first select { min-height: 52px; font-size: 17px; border-radius: 12px; background: #f6f8fb; }
+#person .go.main, #login .go.main { flex: 1 1 100%; } .make { display: grid; gap: 14px; }
+.roles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 16px; } .roles button { min-height: 60px; padding: 6px 4px; border-width: 2px; border-radius: 12px; line-height: 1.25; } .roles span { display: block; font-size: 13px; } .roles button:first-child { grid-column: 1 / -1; min-height: 52px; font-size: 17px; } .roles [aria-pressed=true] { background: var(--bar); border-color: var(--bar); color: #fff; }
+.desk .rooms button { border-radius: 12px; padding: 14px; background: #f6f8fb; } .desk .rooms button.hot { background: #fff5f5; }
+@media (max-width: 479px) { .demo select { flex: 1; max-width: none; } }
+@media (min-width: 960px) { .demo { padding: 8px 24px; } .brand br { display: none; } .first { grid-template-columns: minmax(0, 540px); justify-content: center; padding: 24px 0; } .first.in { grid-template-columns: minmax(0, 860px); } .hero h1 { font-size: 30px; } }
