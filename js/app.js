@@ -85,7 +85,7 @@
     const r = S.get(id); if (r?.amb.acc !== undefined && r.owner === S.self().pid) gps.start({ ...r.amb });   // 실제 위치로 만든 방이고 내가 만든 구급대
     return '';
   }
-  function leave(show = true) { gps.stop(); hot = {}; hotAsked = new Set(); hotWait = 0; $('#info').close(); clearInterval(driving); driving = null; roomId = ''; shell = null; S.leave(); $('#app').replaceChildren(); if (show) { home(); check(); } }
+  function leave(show = true) { gps.stop(); hot = {}; dialed = {}; hotAsked = new Set(); hotWait = 0; $('#info').close(); clearInterval(driving); driving = null; roomId = ''; shell = null; S.leave(); $('#app').replaceChildren(); if (show) { home(); check(); } }
   // 상황실은 방 목록을 저장소에서 바로 받으므로, 비밀번호가 바뀌었는지는 2분마다 서버에 따로 묻는다
   const check = () => { if (own && me.admin && !locked()) server('/check', {}); };
   setInterval(check, 120000);
@@ -115,7 +115,7 @@
       calling.clear(); if (done !== false && st === 'no') offerNext(p.hid);
     };
     dialog(`${h.name}, 받아 준다고 했나요?`, real ? '시연이라 실제로 걸지 않고, 통화가 끝났다고 보고 묻습니다.' : '통화 결과를 누르면 모두에게 바로 보입니다.',
-      [['수용 불가', () => answer('no'), 'no'], ['수용 가능', () => answer('yes'), 'yes'], ['아직 통화 중']]);
+      [['수용 불가', () => answer('no'), 'no'], ['수용 가능', () => answer('yes'), 'yes'], ['아직 통화 중'], hot[p.hid]?.length > 1 && ['다른 번호로 걸기', () => pickTel(h)]].filter(Boolean));
     $('#ask').classList.add('big'); asking = p.hid;
   }
   function offerNext(skip) {
@@ -244,15 +244,27 @@
     el('a', { href: url, download: `병원전화기록_${new Date().toLocaleDateString('sv-SE')}.csv` }).click(); setTimeout(() => URL.revokeObjectURL(url), 5000);
   }
 
-  async function call(h) {
-    const got = await S.act('claim', h.id); if (got === null) return;   // 연결 끊김은 저장소가 알린다
-    if (!got) return toast('다른 곳에서 먼저 맡은 병원입니다.');
+  // 번호가 여러 개인 병원: 번호마다 한 줄. 방금 건 번호를 알려 주고 다음 번호를 눈에 띄게 한다
+  const KIND = { 소방: '소방 전용', 참고: '참고용', 일반: '핫라인' };
+  let dialed = {};                                   // {병원: {번호: 건 시각}} 이 화면에만 둔다
+  function pickTel(h) {
+    const d = $('#ask'), was = dialed[h.id] ?? {}, nums = hot[h.id] ?? [], next = nums.find(x => !was[x.n]); asking = ''; d.classList.remove('big');
+    d.replaceChildren(el('h2', {}, h.name), el('p', {}, '어디로 걸까요?'), el('div.nums', {}, nums.map(x => el(`button.${x.k === '소방' ? 'fire' : ''}.${was[x.n] ? 'was' : x === next && Object.keys(was).length ? 'next' : ''}`, { onclick: () => { d.close(); call(h, x); } }, el('b', {}, x.n), el('span', {}, [KIND[x.k], x.t, was[x.n] && `방금 걸었음 ${time(was[x.n])}`].filter(Boolean).join(' · '))))), el('div.line', {}, el('button', { onclick: () => d.close() }, '취소'))); if (!d.open) d.showModal();
+  }
+  async function call(h, to) {
+    const nums = hot[h.id] ?? []; if (!to && nums.length > 1) return pickTel(h); to ??= nums[0];
+    if (!myCall(S.get(roomId), h.id)) {              // 내가 이미 전화 중이면 번호만 바꿔 다시 건다
+      const got = await S.act('claim', h.id); if (got === null) return;   // 연결 끊김은 저장소가 알린다
+      if (!got) return toast('다른 곳에서 먼저 맡은 병원입니다.');
+    }
+    if (to) (dialed[h.id] ??= {})[to.n] = Date.now();
+    const tel = to?.n ?? h.tel;
     // 구급대는 휴대폰으로 걸고 돌아온다. 상황실이 책상 전화로 걸 때는 묻지 않는다
     const phone = matchMedia('(pointer: coarse)').matches; if (phone || me.role === 'amb') calling.set({ room: roomId, hid: h.id, who: me.pid, at: Date.now() });
     if (real && me.role === 'amb') setTimeout(askCall, 1500);
-    if (real) return toast(`시연 중이라 실제로 걸지 않습니다. 응급실 번호 ${h.tel || '없음'}${hot[h.id] ? ` · 핫라인 ${hot[h.id]}` : ''}`);   // 연습하다 진짜 응급실로 전화가 가지 않게
-    if (phone) location.href = 'tel:' + h.tel;
-    else toast(`휴대폰에서는 전화 앱에 ${h.tel} 번호가 입력되어 열립니다.`);
+    if (real) return toast(`시연 중이라 실제로 걸지 않습니다. ${to ? KIND[to.k] : '응급실 번호'} ${tel || '없음'}`);   // 연습하다 진짜 응급실로 전화가 가지 않게
+    if (phone) location.href = 'tel:' + tel;
+    else toast(`휴대폰에서는 전화 앱에 ${tel} 번호가 입력되어 열립니다.`);
   }
   // 핫라인: 상황실이 들어온 방에서만 서버가 준다. 이 화면의 기억에만 두고 방을 나가면 지운다
   let hot = {}, hotAsked = new Set(), hotBusy = false, hotWait = 0;
@@ -280,13 +292,13 @@
     const c = x.call, p = c && r.people[c.pid], caller = p ? `${p.name} · ${p.org}` : c?.by, mayI = L.mayTouch(c, S.self()),   // 좁은 화면에서 잘려도 누가 걸었는지 보이게 이름부터
       btn = (cls, t, f, more) => el('button' + cls, { onclick: f, 'data-f': x.id + t, ...more }, t);
     const act = !x.st ? [btn('.go', '내가 전화', () => call(x), { 'aria-label': `${x.name} 내가 전화합니다` })]
-      : x.st === 'calling' ? (mayI ? [btn('.no', '수용 불가', () => S.act('result', x.id, 'no')), btn('.yes', '수용 가능', () => S.act('result', x.id, 'yes'))] : [])
+      : x.st === 'calling' ? (mayI ? [btn('.no', '수용 불가', () => S.act('result', x.id, 'no')), btn('.yes', '수용 가능', () => S.act('result', x.id, 'yes')), hot[x.id]?.length > 1 && btn('.other', '다른 번호', () => pickTel(x), { 'aria-label': `${x.name} 다른 번호로 걸기` })].filter(Boolean) : [])
       : [mayI && btn('', '고치기', () => dialog(`${x.name} 결과를 고칠까요?`, '미전화 상태로 돌아가 다시 전화할 수 있습니다. 고친 기록은 남습니다.', [['취소'], ['고치기', () => S.act('reopen', x.id), 'go']]))];
     const tags = [x.mine && ['mine', '내 담당'], x.out && ['out', '반경 밖'], x.isNew && ['new', '새로 들어옴'], x.fit && ['fit', `${r.dept} 등록`], r.dept && !x.depts.length && ['', '과목 정보 없음']].filter(Boolean);
     return el(`li.h.${x.st}.${x.dim ? 'dim' : ''}`, { 'data-id': x.id }, el('div.num', {}, x.no ? String(x.no) : '-'),
       el('div.info', {}, el('div.name', { title: x.full }, x.name),
         el('div.meta', {}, el('b', {}, x.min === undefined ? (x.noRoad ? '차로 못 감' : x.wait ? '시간 확인 중' : '시간 미확인') : `${x.min}분${real && !live ? '(가짜)' : ''}`), ` · ${x.km === undefined ? (x.noRoad ? '헬기 확인' : x.wait ? '거리 확인 중' : '거리 미확인') : `도로 ${x.km < 10 ? x.km.toFixed(1) : Math.round(x.km)}km`} · ${x.sido}${L.LEVEL[x.lv] ? ` ${L.LEVEL[x.lv]}` : ''}`),
-        el('div.meta.tel', {}, `☎ ${x.tel || '번호 없음'}`, hot[x.id] && el('b', {}, el('span.dot', {}, ' · '), `핫라인 ${hot[x.id]}`)), el('div.meta.by', {}, c && `${time(c.at)} ${caller}`), el('div.tags', {}, tags.map(([k, t]) => el('span.tag.' + k, {}, t)))), el('div.side', {}, el('div.st', {}, x.st === 'no' ? '✕ 수용 불가' : x.st === 'yes' ? '★ 수용 가능' : x.st === 'calling' ? '전화 중' : '미전화'), !!api && btn('.det', '세부정보', () => showInfo(x, r.dept), { 'aria-label': `${x.name} 세부정보` })), el('div.act', {}, act));
+        el('div.meta.tel', {}, `☎ ${x.tel || '번호 없음'}`, hot[x.id] && el('b', {}, el('span.dot', {}, ' · '), `핫라인 ${hot[x.id][0].n}`, hot[x.id].length > 1 && el('span.plus', {}, ` 외 ${hot[x.id].length - 1}개`))), el('div.meta.by', {}, c && `${time(c.at)} ${caller}`), el('div.tags', {}, tags.map(([k, t]) => el('span.tag.' + k, {}, t)))), el('div.side', {}, el('div.st', {}, x.st === 'no' ? '✕ 수용 불가' : x.st === 'yes' ? '★ 수용 가능' : x.st === 'calling' ? '전화 중' : '미전화'), !!api && btn('.det', '세부정보', () => showInfo(x, r.dept), { 'aria-label': `${x.name} 세부정보` })), el('div.act', {}, act));
   }
   // 카카오맵을 못 쓸 때의 그림. 크기와 방향은 실제 비율
   function plainMap(r, rings, v) {
