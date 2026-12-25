@@ -453,7 +453,7 @@
       ...cov.map(c => el(`div.area.${c.state}`, {}, el('strong', {}, `${c.area} · 병원 ${c.n}곳`), L.AREAS[c.area]?.length > 1 && el('span.sub', {}, ` ${L.AREAS[c.area].join('·')}`), c.state === 'none' ? el('p.s-calling', {}, '미배정: 전화할 사람이 없습니다') : c.state === 'many' && el('p.sub', {}, `${c.pids.length}명이 함께 맡습니다`),
         el('div.line', {}, can ? people.map(p => { const on = c.pids.includes(p.pid); return el('button.chip', { 'aria-pressed': String(on), 'data-f': c.area + p.pid, onclick: () => S.act('assign', c.area, p.pid, !on) }, `${p.org} ${p.name}`); }).concat(away ? el('button.chip', { disabled: true }, `${room} (아직 안 들어옴)`) : []) : c.pids.map(p => `${r.people[p].org} ${r.people[p].name}`).join(', ')))),
       el('h2', { style: 'margin-top:14px' }, '담당 변경 기록'), r.assignLog.length ? el('ul.log', {}, [...r.assignLog].reverse().map(a => el('li', {}, `${time(a.at)} ${a.by}: ${a.area} 담당 ${a.on ? '지정' : '해제'} → ${a.to}`))) : el('p.sub', {}, '아직 없습니다.'));
-    const bad = cov.filter(c => c.state === 'none').length, t = tabOf('area'); t.textContent = bad ? `담당 (확인 ${bad})` : '담당';
+    const bad = cov.filter(c => c.state === 'none').length, t = tabOf('area'); badge(t, '담당', bad, `맡은 사람이 없는 권역 ${bad}곳`);
   }
   function drawStage(r) {
     const s = L.stage(r), can = a => L.canMark(r, a, me);
@@ -476,6 +476,8 @@
       old && el('p.s-calling', {}, mine ? '새 위치를 보내지 못하고 있습니다.' : '새 위치가 오지 않습니다. 구급대 휴대폰 화면이 꺼졌거나 앱이 닫혔을 수 있습니다.'), err && el('p.s-calling', {}, err), (err || (old && mine)) && el('button', { onclick: () => { gps.now(); toast('위치를 다시 찾습니다.'); } }, '위치 다시 받기')].filter(Boolean));
     if (shell.move) shell.move.hidden = acc !== undefined;    // 실제 위치를 쓰는 방에서는 이동 연습을 감춘다
   }
+  // 탭 이름 옆의 숫자. 휴대폰에서도 한 줄에 들어가게 짧게 쓰고, 뜻은 읽어 주는 이름에 적는다
+  function badge(t, name, n, says) { const sig = name + n; if (t.dataset.sig === sig) return; t.dataset.sig = sig; t.replaceChildren(name, ...(n ? [el('b.cnt', {}, n > 99 ? '99+' : String(n))] : [])); if (n) t.setAttribute('aria-label', `${name}, ${says}`); else t.removeAttribute('aria-label'); }
   const tabOf = k => shell.tabs.find(t => t.dataset.k === k);
   // 다른 사람이 환자 정보를 새로 적었으면 탭에 점을 찍는다
   function drawPt(r) {
@@ -487,7 +489,7 @@
     const stick = shell.msgs.scrollTop + shell.msgs.clientHeight >= shell.msgs.scrollHeight - 8;
     shell.msgs.replaceChildren(...r.chat.map(c => el('li', {}, el('span.sub', {}, `${time(c.at)} ${c.by} `), c.photo ? el('button.pic', { onclick: () => seePhoto(c) }, '사진 보기') : c.text))); if (stick) shell.msgs.scrollTop = 1e9;
     if (tab === 'chat' && !document.hidden) markRead(r);
-    const news = unread(r), t = tabOf('chat'); t.textContent = news ? `채팅 (새 ${news})` : '채팅'; t.classList.toggle('has', news > 0);
+    const news = unread(r), t = tabOf('chat'); badge(t, '채팅', news, `새 글 ${news}개`); t.classList.toggle('has', news > 0);
     shell.logs.replaceChildren(el('div.line', {}, el('p.sub.grow', {}, '버튼을 누른 기록이며 실제 통화 여부의 증명이 아닙니다.'), me.admin && el('button.go', { onclick: report }, '이송지연 보고서 만들기'), el('button', { onclick: save, disabled: !r.log.length }, '엑셀용 파일 받기')),
       el('ul.log', {}, [...r.log].reverse().map(l => el('li', {}, `${H.find(h => h.id === l.hid).name} · ${l.org} ${l.name} · 전화 ${time(l.pressed)} · ${l.result ? `${L.RES[l.result]} ${time(l.ended)}${L.whyText(l) && ` (${L.whyText(l)})`}` : '결과 없음'}${l.reopened ? ` · ${time(l.reopened)} 고침` : ''}`))));
     shell.logs.append(el('h2', { style: 'margin-top:14px' }, '처리 단계 기록'), el('ul.log', {}, el('li', {}, `${time(r.made)} ${r.unit}: 병원 선정 요청`), (r.steps ?? []).map(s => el('li', {}, `${time(s.at)} ${s.by}: ${L.STEP[s.act]}`))));
