@@ -118,7 +118,7 @@
     if (!myCall(r, p.hid)) return calling.clear();
     const h = H.find(x => x.id === p.hid), answer = async st => {
       const done = await S.act('result', p.hid, st); if (done === null) return setTimeout(askCall, 3000);   // 저장이 안 됐으면 다시 묻는다
-      calling.clear(); if (done !== false && st === 'no') askWhy(p.hid, () => offerNext(p.hid));
+      calling.clear(); if (done !== false && st === 'no') askWhy(p.hid, true);   // 다음 병원은 묻지 않고 목록으로 돌아간다
     };
     dialog(`${h.name}, 받아 준다고 했나요?`, real && practice ? '시연이라 실제로 걸지 않고, 통화가 끝났다고 보고 묻습니다.' : '통화 결과를 누르면 모두에게 바로 보입니다.',
       [['수용 불가', () => answer('no'), 'no'], ['수용 가능', () => accept(p.hid, askCall), 'yes'], ['아직 통화 중'], hot[p.hid]?.length > 1 && ['다른 번호로 걸기', () => pickTel(h)]].filter(Boolean));
@@ -147,12 +147,12 @@
       el('div.line', {}, el('button', { onclick: () => { d.close(); show(ids[0]); } }, '목록에서 보기'), el('button.go', { onclick: () => d.close() }, '확인'))); if (!d.open) d.showModal();
   }
   // 수용 불가 이유. 결과는 이미 저장된 뒤라, 급하면 건너뛰어도 된다
-  function askWhy(hid, then) {
-    const r = roomId && S.get(roomId), room = roomId; if (!r || $('#ask').open) return; const h = H.find(x => x.id === hid), was = L.lastLog(r, hid) ?? {};
+  function askWhy(hid, fresh) {
+    const r = roomId && S.get(roomId); if (!r || $('#ask').open) return; const h = H.find(x => x.id === hid), was = L.lastLog(r, hid) ?? {};
     const memo = el('input', { id: 'why-memo', maxlength: 50, autocomplete: 'off', placeholder: '이유 메모 (환자 정보는 적지 마세요)', 'aria-label': '기타 이유 메모' }); memo.value = was.memo ?? '';
     const boxes = Object.entries(L.WHY).map(([k, t]) => { const i = el('input', { type: 'checkbox', value: k }); i.checked = !!was.why?.includes(k); return [i, el('label.pick', {}, i, t)]; }), list = el('div.whys', { role: 'group', 'aria-label': '수용 불가 이유' }, boxes.map(([, l]) => l), memo);
-    const picked = () => boxes.filter(([i]) => i.checked).map(([i]) => i.value).join(''), next = () => { if (room === roomId) then?.(); };
-    dialog(`${h.name}, 왜 안 된다고 했나요?`, '여러 개를 골라도 됩니다. 방에 있는 모두에게 보입니다.', [[then ? '건너뛰기' : '취소', next], ['저장', async () => { if (await S.act('why', hid, picked(), memo.value.trim()) === false) toast('이유를 저장하지 못했습니다.'); next(); }, 'go']]);
+    const picked = () => boxes.filter(([i]) => i.checked).map(([i]) => i.value).join('');
+    dialog(`${h.name}, 왜 안 된다고 했나요?`, '여러 개를 골라도 됩니다. 방에 있는 모두에게 보입니다.', [[fresh ? '건너뛰기' : '취소'], ['저장', async () => { if (await S.act('why', hid, picked(), memo.value.trim()) === false) toast('이유를 저장하지 못했습니다.'); }, 'go']]);
     const d = $('#ask'), save = d.querySelector('.go'), sync = () => { save.disabled = !picked(); memo.hidden = !picked().includes('z'); };
     list.addEventListener('change', e => { sync(); if (e.target.value === 'z' && e.target.checked) memo.focus(); }); d.querySelector('.line').before(list); d.classList.add('big'); sync();
   }
@@ -161,13 +161,6 @@
   function recall(x) { delete dialed[x.id]; return call({ ...x, retry: true }); }
   // 목록에서 누른 수용 불가
   async function refuse(hid) { if (await S.act('result', hid, 'no')) askWhy(hid); }
-  function offerNext(skip) {
-    const r = roomId && S.get(roomId); if (!r || $('#ask').open) return; draw();
-    const { x, again } = L.recommend(L.rows(r, H, S.self(), S.clock(r), order, V()), skip); if (!x) return toast('켜 둔 등급과 반경에 더 전화할 병원이 없습니다.');
-    dialog(`${again ? '다시 전화해 볼 병원' : '다음 병원'}: ${x.name}`, [again && refused(r, x), x.min === undefined ? '시간 미확인' : `${x.min}분`, x.km !== undefined && `도로 ${x.km < 10 ? x.km.toFixed(1) : Math.round(x.km)}km`, `${x.sido} ${L.LEVEL[x.lv] ?? ''}`.trim(), x.fit && `${r.dept} 등록`].filter(Boolean).join(' · '),
-      [again ? ['다시 전화', () => recall(x), 'go'] : ['내가 전화', () => call(x), 'go'], ['목록 보기', () => show(x.id)]]);
-    $('#ask').classList.add('big');
-  }
   let hiddenAt = 0;
   function back() { if (document.hidden) { hiddenAt ||= Date.now(); return; } if (hiddenAt && Date.now() - hiddenAt > 2000) { S.wake(); gps.now(); } hiddenAt = 0; draw(); askCall(); }
   document.addEventListener('visibilitychange', back); addEventListener('pageshow', e => { if (e.persisted) { S.wake(); draw(); askCall(); } });
