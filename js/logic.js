@@ -194,7 +194,7 @@
   function person({ role, sido, unit, name }) {
     const tidy = s => String(s ?? '').replace(/\s+/g, ' ').trim(); unit = tidy(unit); name = tidy(name);
     if (!['amb', 'deputy', 'chief', 'nemc'].includes(role)) return '역할을 골라 주세요.';
-    if (role === 'nemc') unit = '중앙응급의료상황실'; if (role === 'chief' || role === 'nemc') sido = '전국'; else if (!START[sido]) return '시도를 골라 주세요.';
+    if (role === 'nemc') unit = '중앙응급의료상황실'; if (role === 'chief') unit = '중앙구급상황관리센터'; if (role === 'chief' || role === 'nemc') sido = '전국'; else if (!START[sido]) return '시도를 골라 주세요.';
     if (unit === sido || unit.startsWith(sido + ' ')) unit = unit.slice(sido.length + 1);
     if (role !== 'deputy' && !unit) return '소속을 적어 주세요.'; if (!name) return '이름을 적어 주세요.';
     if (unit.length > 20) return '소속은 20자까지 적을 수 있습니다.'; if (name.length > 20) return '이름은 20자까지 적을 수 있습니다.';

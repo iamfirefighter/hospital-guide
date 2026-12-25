@@ -25,7 +25,7 @@
   // ── 이 창의 상태 ──
   // 비밀번호를 쓰는 화면에서는 이 기기에 등록한 사람들, 아니면 시연용 다섯 사람
   const own = !!relay?.auth, NOBODY = { pid: '', role: 'amb', sido: '', org: '', name: '' };
-  const people = () => { if (!own) return USERS; try { const v = JSON.parse(localStorage.getItem('hosp-me')); return Array.isArray(v) ? v.map(u => u.role === 'deputy' ? { ...u, org: `${u.sido} 구급상황관리센터` } : u) : []; } catch { return []; } }, setPeople = v => localStorage.setItem('hosp-me', JSON.stringify(v));
+  const people = () => { if (!own) return USERS; try { const v = JSON.parse(localStorage.getItem('hosp-me')); return Array.isArray(v) ? v.map(u => u.role === 'deputy' ? { ...u, org: `${u.sido} 구급상황관리센터` } : u.role === 'chief' ? { ...u, org: '중앙구급상황관리센터' } : u) : []; } catch { return []; } }, setPeople = v => localStorage.setItem('hosp-me', JSON.stringify(v));
   const find = pid => people().find(u => u.pid === pid);
   let me = find(sessionStorage.getItem('who')) ?? (own ? find(localStorage.getItem('hosp-last')) : null) ?? people()[0] ?? NOBODY, editing = false;
   let roomId = '', order = [], tab = 'list', shell = null, driving = null, heading = 0;
@@ -196,9 +196,9 @@
     const old = editing === 'edit' ? me : null, key = old?.pid ?? 'new'; if ($('#person')?.dataset.p === key) return;   // 적는 도중 지워지지 않게
     const role = el('select', { id: 'p-role', disabled: !!old }, [['amb', '구급대'], ['deputy', '시도 구급상황관리센터'], ['chief', '중앙구급상황관리센터'], ['nemc', '중앙응급의료상황실']].map(([v, t]) => el('option', { value: v, selected: v === old?.role }, t)));
     const sido = el('select', { id: 'p-sido', disabled: !!old }, el('option', { value: '' }, '고르세요'), L.SIDOS.map(s => el('option', { value: s, selected: s === old?.sido }, s)));
-    const input = (id, v, hint) => el('input', { id, value: v, maxlength: 20, autocomplete: 'off', placeholder: hint }), unit = input('p-unit', !old || old.role === 'deputy' ? '' : old.role === 'amb' ? old.org.slice(old.sido.length + 1) : old.org, ''), name = input('p-name', old?.name ?? '', '예: 홍길동'), why = el('p.s-no', { role: 'alert' });
+    const input = (id, v, hint) => el('input', { id, value: v, maxlength: 20, autocomplete: 'off', placeholder: hint }), unit = input('p-unit', old?.role === 'amb' ? old.org.slice(old.sido.length + 1) : '', ''), name = input('p-name', old?.name ?? '', '예: 홍길동'), why = el('p.s-no', { role: 'alert' });
     const line = (t, n) => el('label.field', {}, el('span', {}, t), n), a = line('시도', sido), b = line('소속', unit);
-    const fit = () => { a.hidden = ['chief', 'nemc'].includes(role.value); b.hidden = ['deputy', 'nemc'].includes(role.value); unit.placeholder = role.value === 'chief' ? '예: 중앙구급상황관리센터' : '예: 천안구급대'; }; role.addEventListener('change', fit); fit();
+    const fit = () => { a.hidden = ['chief', 'nemc'].includes(role.value); b.hidden = role.value !== 'amb'; unit.placeholder = '예: 천안구급대'; }; role.addEventListener('change', fit); fit();
     const pick = el('div.roles', { role: 'group', 'aria-label': '역할' }, [['amb', '', '구급대'], ['deputy', '시도 ', '구급상황관리센터'], ['chief', '중앙', '구급상황관리센터'], ['nemc', '', '중앙응급의료상황실']].map(([v, a, t]) => el('button', { type: 'button', 'data-r': v, disabled: !!old, onclick: () => { role.value = v; role.dispatchEvent(new Event('change')); } }, a && el('span', {}, a), t)));
     const mark = () => { for (const x of pick.children) x.setAttribute('aria-pressed', x.dataset.r === role.value); }; role.addEventListener('change', mark); mark(); role.hidden = true;
     const save = e => {
