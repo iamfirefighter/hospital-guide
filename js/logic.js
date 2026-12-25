@@ -142,7 +142,7 @@
   }
   // 수용 불가 이유. 번호로 남기고, 기타(z)만 짧은 메모를 붙일 수 있다. 번호의 뜻은 바꾸지 말 것
   const WHY = { 1: '응급실 자리 없음', 2: '중환자실 자리 없음', 3: '입원실 자리 없음', 4: '해당 과 의사 없음', 5: '해당 과 의사 수술 중', 6: '다른 중환자 처치 중', 7: '전화 안 받음', 8: '격리실 자리 없음', 9: '수술·시술 불가', a: '장비 고장', z: '기타' };
-  const whyText = l => l?.result === 'no' && l.why ? [...l.why].map(c => WHY[c] && WHY[c] + (c === 'z' && l.memo ? `: ${l.memo}` : '')).filter(Boolean).join(', ') : '';
+  const whyText = l => l?.result === 'no' && l.why ? [...l.why].map(c => WHY[c] && (c === 'z' && l.memo || WHY[c])).filter(Boolean).join(', ') : '';
   const SOON = /[567]/;                             // 조금 뒤에는 받아 줄 수 있는 이유: 의사 수술 중, 다른 중환자 처치 중, 전화 안 받음
   const lastLog = (r, id) => { const l = openLog(r, id); return l && !l.reopened ? l : undefined; };
   function why(r, id, codes, memo, me) {

@@ -286,8 +286,16 @@
     const d = $('#ask'); asking = ''; d.classList.remove('big'); d.replaceChildren(el('h2', {}, title), el('p', { style: 'overflow-wrap:anywhere' }, text), el('div.line', {}, buttons.map(([t, f, c]) => el('button.' + (c ?? ''), { onclick: () => { d.close(); f?.(); } }, t)))); d.showModal();
   }
   function close() {
-    dialog('방을 닫을까요?', '위치·채팅·전화 기록이 모두 지워지고 되돌릴 수 없습니다. 기록이 필요하면 먼저 엑셀용 파일로 받으세요. (실제 앱에서 기록을 남길지는 아직 정하지 않았습니다.)',
-      [['취소'], ['기록 받기', save], ['방 닫기', () => S.close(roomId), 'no']]);
+    dialog('방을 닫을까요?', '위치·채팅·전화 기록이 모두 지워지고 되돌릴 수 없습니다. '+ (me.admin ? '이송지연 보고서나 전화 기록이 필요하면 먼저 받으세요.' : '기록이 필요하면 먼저 엑셀용 파일로 받으세요.'),
+      [['취소'], ...(me.admin ? [['보고서 받기', report]] : []), ['기록 받기', save], ['방 닫기', () => S.close(roomId), 'no']]);
+  }
+  // 이송지연 보고(한글 파일). 서식은 누를 때만 받아 오고, 만드는 일은 이 기기 안에서만 한다
+  async function report() {
+    const r = S.get(roomId); if (!r) return;
+    try { if (!globalThis.REPORT_FORM) await new Promise((ok, no) => { const s = el('script', { src: 'js/report-form.js' }); s.onload = ok; s.onerror = () => { s.remove(); no(new Error('서식')); }; document.head.append(s); }); }
+    catch { return toast('보고서 서식을 받지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요.'); }
+    const now = Date.now(), url = URL.createObjectURL(new Blob([REPORT.make(REPORT_FORM, r, H, now)], { type: 'application/hwp+zip' }));
+    el('a', { href: url, download: REPORT.fileName(r, now) }).click(); setTimeout(() => URL.revokeObjectURL(url), 60000); toast("보고서를 받았습니다. 파란색 '수정필요'를 고쳐 주세요.");
   }
   function save() {
     const r = S.get(roomId); if (!r) return;
@@ -446,7 +454,7 @@
     shell.msgs.replaceChildren(...r.chat.map(c => el('li', {}, el('span.sub', {}, `${time(c.at)} ${c.by} `), c.text))); if (stick) shell.msgs.scrollTop = 1e9;
     if (tab === 'chat' && !document.hidden) markRead(r);
     const news = unread(r), t = shell.tabs[2]; t.textContent = news ? `채팅 (새 ${news})` : '채팅'; t.classList.toggle('has', news > 0);
-    shell.logs.replaceChildren(el('div.line', {}, el('p.sub.grow', {}, '버튼을 누른 기록이며 실제 통화 여부의 증명이 아닙니다.'), el('button', { onclick: save, disabled: !r.log.length }, '엑셀용 파일 받기')),
+    shell.logs.replaceChildren(el('div.line', {}, el('p.sub.grow', {}, '버튼을 누른 기록이며 실제 통화 여부의 증명이 아닙니다.'), me.admin && el('button.go', { onclick: report }, '이송지연 보고서 만들기'), el('button', { onclick: save, disabled: !r.log.length }, '엑셀용 파일 받기')),
       el('ul.log', {}, [...r.log].reverse().map(l => el('li', {}, `${H.find(h => h.id === l.hid).name} · ${l.org} ${l.name} · 전화 ${time(l.pressed)} · ${l.result ? `${L.RES[l.result]} ${time(l.ended)}${L.whyText(l) && ` (${L.whyText(l)})`}` : '결과 없음'}${l.reopened ? ` · ${time(l.reopened)} 고침` : ''}`))));
     shell.logs.append(el('h2', { style: 'margin-top:14px' }, '처리 단계 기록'), el('ul.log', {}, el('li', {}, `${time(r.made)} ${r.unit}: 병원 선정 요청`), (r.steps ?? []).map(s => el('li', {}, `${time(s.at)} ${s.by}: ${L.STEP[s.act]}`))));
     if (shell.drive) { shell.drive.textContent = driving ? '멈추기' : '계속 이동'; shell.calls.textContent = `길찾기 호출 ${r.calls}회 · 위치 계산 ${time(r.calc.at)} (1km 이동을 1분으로 계산)`; }
