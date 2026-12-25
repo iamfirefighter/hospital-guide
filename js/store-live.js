@@ -29,7 +29,7 @@
     for (const c in s.assign) if (AREA[c]) r.assign[AREA[c]] = { ...s.assign[c] };
     r.assignLog = Object.values(s.assignLog ?? {}).sort((a, b) => a.at - b.at).map(a => ({ at: a.at, by: who(a.by), area: AREA[a.sido] ?? NAME[a.sido], to: who(a.to), on: a.on }));
     r.steps = Object.values(s.steps ?? {}).sort((a, b) => a.at - b.at).map(x => ({ at: x.at, by: who(x.pid), act: x.act }));
-    r.chat = Object.entries(s.chat ?? {}).map(([k, c]) => ({ ...c, id: k })).sort((a, b) => a.at - b.at).map(c => ({ at: c.at, by: who(c.pid), text: c.text, ...(c.photo ? { photo: c.id } : {}) }));
+    r.chat = Object.entries(s.chat ?? {}).map(([k, c]) => ({ ...c, id: k })).sort((a, b) => a.at - b.at).map(c => ({ at: c.at, pid: c.pid, by: who(c.pid), text: c.text, ...(c.photo ? { photo: c.id } : {}) }));
     r.pt = Object.fromEntries(Object.entries(s.pt ?? {}).map(([k, x]) => [k, { v: x.v, at: x.at, pid: x.pid, by: who(x.pid) }])); r.vital = Object.entries(s.vital ?? {}).map(([k, x]) => ({ ...x, id: k, by: who(x.pid) })).sort((a, b) => a.at - b.at);
     return r;
   }

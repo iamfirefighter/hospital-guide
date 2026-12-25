@@ -29,7 +29,7 @@ globalThis.localStore = ({ H, route, KEY, who, draw, toast, view }) => {
   const acts = {
     claim: (r, me, id, again) => L.claim(r, id, me, Date.now(), again), result: (r, me, id, res) => L.result(r, id, res, me, Date.now()), reopen: (r, me, id) => L.reopen(r, id, me, Date.now()),
     why: (r, me, id, codes, memo) => L.why(r, id, codes, memo, me),
-    assign: (r, me, area, pid, on) => L.assign(r, area, pid, on, me, Date.now()), chat: (r, me, text) => r.chat.push({ at: Date.now(), by: `${me.org} ${me.name}`, text }),
+    assign: (r, me, area, pid, on) => L.assign(r, area, pid, on, me, Date.now()), chat: (r, me, text) => r.chat.push({ at: Date.now(), pid: me.pid, by: `${me.org} ${me.name}`, text }),
     pt: (r, me, b) => { r.pt ??= {}; for (const k in b) r.pt[k] = { v: b[k], at: Date.now(), pid: me.pid, by: `${me.org} ${me.name}` }; return true; }, vital: (r, me, x) => (r.vital ??= []).push({ ...x, id: newId(8), at: Date.now(), pid: me.pid, by: `${me.org} ${me.name}` }), unvital: (r, me, i) => { r.vital = (r.vital ?? []).filter(x => x.id !== i || x.pid !== me.pid); return true; },
     mark: (r, me, act) => L.mark(r, act, me, Date.now()),
     more: (r, me, order) => L.moreRoutes(r, H, me, route, order, clock(r), view()), time: (r, me, id) => { L.ask(r, H.find(h => h.id === id), route); return true; }, place: (r, me, p) => { r.amb = { lat: p.lat, lon: p.lon, acc: p.acc, at: Date.now() }; return true; }, step: (r, me, heading) => { L.move(r.amb, heading); r.skew += 60000; },

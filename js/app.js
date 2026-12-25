@@ -487,7 +487,8 @@
   setInterval(() => shell?.pt.retry(), 5000);
   function drawRest(r) {
     const stick = shell.msgs.scrollTop + shell.msgs.clientHeight >= shell.msgs.scrollHeight - 8;
-    shell.msgs.replaceChildren(...r.chat.map(c => el('li', {}, el('span.sub', {}, `${time(c.at)} ${c.by} `), c.photo ? el('button.pic', { onclick: () => seePhoto(c) }, '사진 보기') : c.text))); if (stick) shell.msgs.scrollTop = 1e9;
+    const seat = Object.keys(r.people);   // 들어온 차례로 색을 정해 모두의 화면에서 같은 색이 된다
+    shell.msgs.replaceChildren(...r.chat.map(c => el('li', { class: `p${Math.max(0, seat.indexOf(c.pid)) % 8}` }, el('span.sub', {}, `${time(c.at)} ${c.by} `), c.photo ? el('button.pic', { onclick: () => seePhoto(c) }, '사진 보기') : c.text))); if (stick) shell.msgs.scrollTop = 1e9;
     if (tab === 'chat' && !document.hidden) markRead(r);
     const news = unread(r), t = tabOf('chat'); badge(t, '채팅', news, `새 글 ${news}개`); t.classList.toggle('has', news > 0);
     shell.logs.replaceChildren(el('div.line', {}, el('p.sub.grow', {}, '버튼을 누른 기록이며 실제 통화 여부의 증명이 아닙니다.'), me.admin && el('button.go', { onclick: report }, '이송지연 보고서 만들기'), el('button', { onclick: save, disabled: !r.log.length }, '엑셀용 파일 받기')),

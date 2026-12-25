@@ -6,8 +6,8 @@
   const F = {
     ktas: ['pre-KTAS', 'c', LV], ktasgo: ['pre-KTAS 현장출발', 'c', LV], ktasmv: ['pre-KTAS 이송 중', 'c', LV], age: ['나이', 't', '예) 34세, 8개월'], sex: ['성별', 'c', ['남', '여']], cc: ['주증상', 't', '예) 가슴 통증 30분 전부터'],
     avpu: ['의식', 'm', ['명료(A)', '말에 반응(V)', '통증에 반응(P)', '무반응(U)'], '예) GCS 14'], detail: ['증상 상세기술', 't', '예) 언제부터, 어떻게 아픈지'], hx: ['현병력·기저질환·복용 약', 't', '예) 고혈압, 아스피린'], fu: ['다니는 병원(F/U)', 't', ''],
-    guard: ['보호자', 'm', YN, '관계 예) 배우자'], calltime: ['119 접수 시각', 't', '예) 1840 → 18:40'], care: ['구급대원 처치', 't', '예) 산소 투여, 경추 고정'], tel: ['구급대 연락처', 't', '구급차 공용 전화'],
-    week: ['임신 주수', 't', '예) 312 → 31주 2일'], labor: ['진통 유무', 'm', YN, '간격 예) 5분'], onset: ['onset(발병 시각)', 't', '예) 1730 → 17:30'], rom: ['양수 파막 유무/양', 'm', YN, '양'], bleed: ['출혈 유무/양', 'm', YN, '양'],
+    guard: ['보호자', 'm', YN, '관계 예) 배우자'], calltime: ['119 접수 시각', 't', '예) 18시 40분이면 1840'], care: ['구급대원 처치', 't', '예) 산소 투여, 경추 고정'], tel: ['구급대 연락처', 't', '구급차 공용 전화'],
+    week: ['임신 주수', 't', '예) 312 → 31주 2일'], labor: ['진통 유무', 'm', YN, '간격 예) 5분'], onset: ['onset(발병 시각)', 't', '예) 17시 30분이면 1730'], rom: ['양수 파막 유무/양', 'm', YN, '양'], bleed: ['출혈 유무/양', 'm', YN, '양'],
     tpal: ['산과력(만삭-조산-유산-생존자녀)', 't', '예) 1011 → 1-0-1-1'], para: ['초산모/경산모', 'c', ['초산모', '경산모']], edd: ['분만 예정일', 't', '예) 0214 → 2월 14일'], fetus: ['단태아/다태아', 'c', ['단태아', '다태아']], fwt: ['태아 몸무게', 't', '예) 1.8kg'], fpos: ['태아 위치(태위)', 't', '예) 머리가 아래'],
     pnabn: ['산전검사 이상 여부', 'm', YN, '내용'], us: ['마지막 초음파', 't', ''], npo: ['금식(NPO)', 't', '예) 12시부터'], reason: ['전원 이유 또는 병원선정 요청 사유', 't', ''], where: ['구급대 위치', 't', '예) ○○병원 앞, 구급차 안'], momat: ['현재 산모 위치', 't', '예) 구급차 안 (집 주소는 쓰지 않기)'], nation: ['외국인이면 국적, 보험 여부', 't', ''],
     dnr: ['DNR', 'm', YN, '내용'], md: ['의료지도', 'm', DID, '내용'], far: ['장거리 이송 가능성 고지', 'c', DID], doc: ['진료의뢰서 등', 'm', YN, '내용 (사진은 이름을 가리고 채팅에)'],
@@ -19,7 +19,7 @@
       ex: { age: '예) 34세', cc: '예) 배 통증, 5분 간격 진통', fu: '예) ○○여성병원', hx: '예) 임신성 고혈압, 철분제', reason: '예) 조산 위험, 신생아 중환자실 필요', fwt: '예) 1.8kg', pnabn: '예) 임신성 당뇨', us: '예) 12월 20일, 태반 위치 정상', avpu: '예) GCS 15', nation: '예) 베트남, 건강보험 있음', rom: '예) 소량, 맑음', bleed: '예) 소량, 붉은색', labor: '예) 5분 간격' } },
     g: { name: '질병/외상', a: list('ktas ktasgo ktasmv calltime tel age sex avpu cc detail'), b: list('care hx fu guard dnr md far doc'), refuse: '이송거부 의료기관', bst: true,
       label: { ktas: 'pre-KTAS 현장도착', calltime: '신고 시간', tel: '이송구급대 연락처', avpu: '의식 상태', cc: '주증상(CC)', care: '처치 사항', hx: '과거력·수술력', fu: 'F/U 병원' },
-      ex: { tel: '예) 구급차 공용 전화', age: '예) 72세, 8개월', cc: '예) 왼쪽 팔다리 힘 빠짐', detail: '예) 1시간 전 갑자기 시작, 말이 어눌함', care: '예) 산소 2L, 정맥로 확보, 경추 고정', hx: '예) 고혈압, 당뇨, 2020년 심장 수술', fu: '예) ○○대학교병원 신경과', dnr: '예) 서류 있음', md: '예) 수액 투여 지시받음', doc: '예) 진료의뢰서, CT 사진 (이름은 가리기)' }, tip: '병원 선정이 늦어지면 KTAS와 의식을 다시 확인해 고치세요. 활력징후는 처치 전과 후에 모두 올리세요.' },
+      ex: { tel: '예) 구급차 공용 전화', age: '예) 72, 아기는 8개월이라고 쓰기', cc: '예) 왼쪽 팔다리 힘 빠짐', detail: '예) 1시간 전 갑자기 시작, 말이 어눌함', care: '예) 산소 2L, 정맥로 확보, 경추 고정', hx: '예) 고혈압, 당뇨, 2020년 심장 수술', fu: '예) ○○대학교병원 신경과', dnr: '예) 서류 있음', md: '예) 수액 투여 지시받음', doc: '예) 진료의뢰서, CT 사진 (이름은 가리기)' }, tip: '병원 선정이 늦어지면 KTAS와 의식을 다시 확인해 고치세요. 활력징후는 처치 전과 후에 모두 올리세요.' },
   };
   const VITAL = { sys: ['혈압 위', 0, 300], dia: ['혈압 아래', 0, 300], hr: ['맥박', 0, 300], rr: ['호흡', 0, 100], bt: ['체온', 20, 45], sp: ['산소포화도', 0, 100] };
   const kindOf = v => v === 't' || v === 'c' ? 'g' : v;   // 예전에 중증외상·소아로 적은 방
@@ -83,7 +83,8 @@
     function control(kind, k) {
       const [, type, a0, b0] = F[k], ex = KIND[kind].ex?.[k], a = type === 't' ? ex ?? a0 : a0, b = ex ?? b0, name = label(kind, k), box = el('div.q', { 'data-q': k }, el('span.qn', {}, name));
       if (type === 't') { const i = el('input', { maxlength: 200, autocomplete: 'off', placeholder: a, 'aria-label': name, oninput: e => { const v = /^insert(Composition)?Text$/.test(e.inputType) && ready(kind, k, i.value.trim()); if (v) { i.value = v; put(k, v, true); next(k); } else put(k, i.value.trim()); },
-        onchange: () => { if (k === 'week' && /^\d{1,2}$/.test(i.value.trim())) i.value = `${i.value.trim()}주`; put(k, i.value.trim(), true); } }); if (DIGITS.includes(k)) i.inputMode = 'numeric'; onEnter(i, k); spot[k] = i; box.append(i); ctl[k] = v => { if (document.activeElement !== i && i.value !== v) i.value = v; }; return box; }
+        onchange: () => { const n = i.value.trim(); if (k === 'week' && /^\d{1,2}$/.test(n)) i.value = `${n}주`; if (k === 'age' && /^[1-9]\d{0,2}$/.test(n)) i.value = `${n}세`;   // 개월은 직접 쓰게 하므로 숫자만 있으면 나이다
+          put(k, i.value.trim(), true); } }); if (DIGITS.includes(k)) i.inputMode = 'numeric'; onEnter(i, k); spot[k] = i; box.append(i); ctl[k] = v => { if (document.activeElement !== i && i.value !== v) i.value = v; }; return box; }
       let cur = ''; const i = type === 'm' && el('input', { maxlength: 150, autocomplete: 'off', placeholder: b, 'aria-label': `${name} 덧붙이기`, oninput: () => put(k, join(cur, i.value.trim())), onchange: () => put(k, join(cur, i.value.trim()), true) });
       const bs = a.map(o => el('button', { onclick: () => { const first = !cur; cur = cur === o ? '' : o; paint(); put(k, join(cur, i ? i.value.trim() : ''), true); if (first) { if (i && MORE.includes(o)) i.focus(); else next(k); } } }, o)), paint = () => bs.forEach((x, n) => x.setAttribute('aria-pressed', String(a[n] === cur)));
       box.append(el('div.opts', { role: 'group', 'aria-label': name }, bs)); if (i) { onEnter(i, k); box.append(i); } spot[k] = bs[0];
