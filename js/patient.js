@@ -4,26 +4,26 @@
   const YN = ['있음', '없음'], DID = ['함', '안 함'], LV = ['1', '2', '3', '4', '5'];
   // 칸: [이름, 종류, 고를 것 또는 보기 글, 덧붙이는 글의 보기]  t = 글, c = 고르기, m = 고르고 덧붙이기
   const F = {
-    ktas: ['pre-KTAS', 'c', LV], ktasgo: ['pre-KTAS 현장출발', 'c', LV], ktasmv: ['pre-KTAS 이송 중', 'c', LV], age: ['나이', 't', '예: 34세, 8개월'], sex: ['성별', 'c', ['남', '여']], cc: ['주증상', 't', '예: 가슴 통증 30분 전부터'],
-    avpu: ['의식', 'm', ['명료(A)', '말에 반응(V)', '통증에 반응(P)', '무반응(U)'], '예: GCS 14'], detail: ['증상 상세기술', 't', '예: 언제부터, 어떻게 아픈지'], hx: ['현병력·기저질환·복용 약', 't', '예: 고혈압, 아스피린'], fu: ['다니는 병원(F/U)', 't', ''],
-    guard: ['보호자', 'm', YN, '관계 (예: 배우자)'], calltime: ['119 접수 시각', 't', '예: 1840 → 18:40'], care: ['구급대원 처치', 't', '예: 산소 투여, 경추 고정'], tel: ['구급대 연락처', 't', '구급차 공용 전화'],
-    week: ['임신 주수', 't', '예: 312 → 31주 2일'], labor: ['진통 유무', 'm', YN, '간격 (예: 5분)'], onset: ['onset(발병 시각)', 't', '예: 1730 → 17:30'], rom: ['양수 파막 유무/양', 'm', YN, '양'], bleed: ['출혈 유무/양', 'm', YN, '양'],
-    tpal: ['산과력(만삭-조산-유산-생존자녀)', 't', '예: 1011 → 1-0-1-1'], para: ['초산모/경산모', 'c', ['초산모', '경산모']], edd: ['분만 예정일', 't', '예: 0214 → 2월 14일'], fetus: ['단태아/다태아', 'c', ['단태아', '다태아']], fwt: ['태아 몸무게', 't', '예: 1.8kg'], fpos: ['태아 위치(태위)', 't', '예: 머리가 아래'],
-    pnabn: ['산전검사 이상 여부', 'm', YN, '내용'], us: ['마지막 초음파', 't', ''], npo: ['금식(NPO)', 't', '예: 12시부터'], reason: ['전원 이유 또는 병원선정 요청 사유', 't', ''], where: ['구급대 위치', 't', '예: ○○병원 앞, 구급차 안'], momat: ['현재 산모 위치', 't', '예: 구급차 안 (집 주소는 쓰지 않기)'], nation: ['외국인이면 국적, 보험 여부', 't', ''],
+    ktas: ['pre-KTAS', 'c', LV], ktasgo: ['pre-KTAS 현장출발', 'c', LV], ktasmv: ['pre-KTAS 이송 중', 'c', LV], age: ['나이', 't', '예) 34세, 8개월'], sex: ['성별', 'c', ['남', '여']], cc: ['주증상', 't', '예) 가슴 통증 30분 전부터'],
+    avpu: ['의식', 'm', ['명료(A)', '말에 반응(V)', '통증에 반응(P)', '무반응(U)'], '예) GCS 14'], detail: ['증상 상세기술', 't', '예) 언제부터, 어떻게 아픈지'], hx: ['현병력·기저질환·복용 약', 't', '예) 고혈압, 아스피린'], fu: ['다니는 병원(F/U)', 't', ''],
+    guard: ['보호자', 'm', YN, '관계 예) 배우자'], calltime: ['119 접수 시각', 't', '예) 1840 → 18:40'], care: ['구급대원 처치', 't', '예) 산소 투여, 경추 고정'], tel: ['구급대 연락처', 't', '구급차 공용 전화'],
+    week: ['임신 주수', 't', '예) 312 → 31주 2일'], labor: ['진통 유무', 'm', YN, '간격 예) 5분'], onset: ['onset(발병 시각)', 't', '예) 1730 → 17:30'], rom: ['양수 파막 유무/양', 'm', YN, '양'], bleed: ['출혈 유무/양', 'm', YN, '양'],
+    tpal: ['산과력(만삭-조산-유산-생존자녀)', 't', '예) 1011 → 1-0-1-1'], para: ['초산모/경산모', 'c', ['초산모', '경산모']], edd: ['분만 예정일', 't', '예) 0214 → 2월 14일'], fetus: ['단태아/다태아', 'c', ['단태아', '다태아']], fwt: ['태아 몸무게', 't', '예) 1.8kg'], fpos: ['태아 위치(태위)', 't', '예) 머리가 아래'],
+    pnabn: ['산전검사 이상 여부', 'm', YN, '내용'], us: ['마지막 초음파', 't', ''], npo: ['금식(NPO)', 't', '예) 12시부터'], reason: ['전원 이유 또는 병원선정 요청 사유', 't', ''], where: ['구급대 위치', 't', '예) ○○병원 앞, 구급차 안'], momat: ['현재 산모 위치', 't', '예) 구급차 안 (집 주소는 쓰지 않기)'], nation: ['외국인이면 국적, 보험 여부', 't', ''],
     dnr: ['DNR', 'm', YN, '내용'], md: ['의료지도', 'm', DID, '내용'], far: ['장거리 이송 가능성 고지', 'c', DID], doc: ['진료의뢰서 등', 'm', YN, '내용 (사진은 이름을 가리고 채팅에)'],
   };
   const list = s => s.split(' ');
   const KIND = {   // a = 활력징후 앞, b = 뒤, c = 추가정보
     m: { name: '산모', a: list('ktas age week cc tpal fu hx reason edd'), b: list('fetus fwt fpos pnabn us'), c: list('avpu para guard calltime where onset nation momat labor rom bleed npo'),
       label: { fu: 'F/U 병원', hx: '현병력(복용 중인 약)', avpu: '의식 상태(AVPU)', guard: '보호자 유무 및 관계', calltime: '119 접수 시간' },
-      ex: { age: '예: 34세', cc: '예: 배 통증, 5분 간격 진통', fu: '예: ○○여성병원', hx: '예: 임신성 고혈압, 철분제', reason: '예: 조산 위험, 신생아 중환자실 필요', fwt: '예: 1.8kg', pnabn: '예: 임신성 당뇨', us: '예: 12월 20일, 태반 위치 정상', avpu: '예: GCS 15', nation: '예: 베트남, 건강보험 있음', rom: '예: 소량, 맑음', bleed: '예: 소량, 붉은색', labor: '예: 5분 간격' } },
+      ex: { age: '예) 34세', cc: '예) 배 통증, 5분 간격 진통', fu: '예) ○○여성병원', hx: '예) 임신성 고혈압, 철분제', reason: '예) 조산 위험, 신생아 중환자실 필요', fwt: '예) 1.8kg', pnabn: '예) 임신성 당뇨', us: '예) 12월 20일, 태반 위치 정상', avpu: '예) GCS 15', nation: '예) 베트남, 건강보험 있음', rom: '예) 소량, 맑음', bleed: '예) 소량, 붉은색', labor: '예) 5분 간격' } },
     g: { name: '질병/외상', a: list('ktas ktasgo ktasmv calltime tel age sex avpu cc detail'), b: list('care hx fu guard dnr md far doc'), refuse: '이송거부 의료기관', bst: true,
       label: { ktas: 'pre-KTAS 현장도착', calltime: '신고 시간', tel: '이송구급대 연락처', avpu: '의식 상태', cc: '주증상(CC)', care: '처치 사항', hx: '과거력·수술력', fu: 'F/U 병원' },
-      ex: { tel: '예: 구급차 공용 전화', age: '예: 72세, 8개월', cc: '예: 왼쪽 팔다리 힘 빠짐', detail: '예: 1시간 전 갑자기 시작, 말이 어눌함', care: '예: 산소 2L, 정맥로 확보, 경추 고정', hx: '예: 고혈압, 당뇨, 2020년 심장 수술', fu: '예: ○○대학교병원 신경과', dnr: '예: 서류 있음', md: '예: 수액 투여 지시받음', doc: '예: 진료의뢰서, CT 사진 (이름은 가리기)' }, tip: '병원 선정이 늦어지면 KTAS와 의식을 다시 확인해 고치세요. 활력징후는 처치 전과 후에 모두 올리세요.' },
+      ex: { tel: '예) 구급차 공용 전화', age: '예) 72세, 8개월', cc: '예) 왼쪽 팔다리 힘 빠짐', detail: '예) 1시간 전 갑자기 시작, 말이 어눌함', care: '예) 산소 2L, 정맥로 확보, 경추 고정', hx: '예) 고혈압, 당뇨, 2020년 심장 수술', fu: '예) ○○대학교병원 신경과', dnr: '예) 서류 있음', md: '예) 수액 투여 지시받음', doc: '예) 진료의뢰서, CT 사진 (이름은 가리기)' }, tip: '병원 선정이 늦어지면 KTAS와 의식을 다시 확인해 고치세요. 활력징후는 처치 전과 후에 모두 올리세요.' },
   };
   const VITAL = { sys: ['혈압 위', 0, 300], dia: ['혈압 아래', 0, 300], hr: ['맥박', 0, 300], rr: ['호흡', 0, 100], bt: ['체온', 20, 45], sp: ['산소포화도', 0, 100] };
   const kindOf = v => v === 't' || v === 'c' ? 'g' : v;   // 예전에 중증외상·소아로 적은 방
-  const EX = { sys: '예: 140', dia: '예: 90', hr: '예: 92', rr: '예: 20', bt: '예: 365 → 36.5', sp: '예: 98', bst: '예: 120' };   // 활력징후 칸의 예시
+  const EX = { sys: '예) 140', dia: '예) 90', hr: '예) 92', rr: '예) 20', bt: '예) 365 → 36.5', sp: '예) 98', bst: '예) 120' };   // 활력징후 칸의 예시
   const get = (r, k) => k === 'kind' ? kindOf(r.pt?.kind?.v ?? '') : r.pt?.[k]?.v ?? '', label = (kind, k) => KIND[kind]?.label?.[k] ?? F[k][0];
   const split = (v, opts) => { const o = opts.find(x => v === x || v.startsWith(x + ' / ')); return o ? [o, v.slice(o.length + 3)] : ['', v]; }, join = (o, t) => o && t ? `${o} / ${t}` : o || t;
   const vitalText = x => [(x.sys !== undefined || x.dia !== undefined) && `혈압 ${x.sys ?? '?'}/${x.dia ?? '?'}`, x.hr !== undefined && `맥박 ${x.hr}`, x.rr !== undefined && `호흡 ${x.rr}`, x.bt !== undefined && `체온 ${x.bt}℃`, x.sp !== undefined && `산소포화도 ${x.sp}%`, x.memo].filter(Boolean).join(', ');
@@ -90,7 +90,7 @@
       ctl[k] = v => { const [o, t] = split(v, a); if (!i || document.activeElement !== i) { cur = o; paint(); if (i && i.value !== t) i.value = t; } }; return box;
     }
     function vitals(K) {
-      const ins = Object.fromEntries(Object.entries(VITAL).map(([k, [n]]) => [k, el('input', { inputmode: 'decimal', maxlength: 5, autocomplete: 'off', placeholder: EX[k], 'aria-label': n, 'data-v': k })])), memo = el('input', { maxlength: 60, autocomplete: 'off', placeholder: K.bst ? '덧붙일 말 (예: 처치 전, 처치 후)' : '덧붙일 말 (예: 혈압이 안 잡힘)', 'aria-label': '활력징후 덧붙일 말', 'data-v': 'memo' }), bst = K.bst && el('input', { inputmode: 'numeric', maxlength: 5, autocomplete: 'off', placeholder: EX.bst, 'aria-label': 'BST', 'data-v': 'bst' });
+      const ins = Object.fromEntries(Object.entries(VITAL).map(([k, [n]]) => [k, el('input', { inputmode: 'decimal', maxlength: 5, autocomplete: 'off', placeholder: EX[k], 'aria-label': n, 'data-v': k })])), memo = el('input', { maxlength: 60, autocomplete: 'off', placeholder: K.bst ? '덧붙일 말 예) 처치 전, 처치 후' : '덧붙일 말 예) 혈압이 안 잡힘', 'aria-label': '활력징후 덧붙일 말', 'data-v': 'memo' }), bst = K.bst && el('input', { inputmode: 'numeric', maxlength: 5, autocomplete: 'off', placeholder: EX.bst, 'aria-label': 'BST', 'data-v': 'bst' });
       spot.vit = ins.sys; const row = [...Object.values(ins), bst].filter(Boolean), to = i => { i.focus(); i.select(); };
       row.forEach((i, n) => {
         i.addEventListener('input', e => { if (e.inputType !== 'insertText' && e.inputType !== 'insertCompositionText') return; const [v, end] = typed(i.dataset.v, i.value); if (v !== i.value) i.value = v; if (end && row[n + 1]) to(row[n + 1]); });
