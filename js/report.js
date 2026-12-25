@@ -35,8 +35,12 @@
       const h = hosp(id), d = md(all[0].pressed), at = t => (md(t) === d ? '' : md(t) + ' ') + hm(t), txt = [...new Set(all.map(l => plain(L.whyText(l))).filter(Boolean))].join(' / ');
       const o = { NO: i + 1, SIDO: h.sido ?? '', DATE: d === last ? '' : d, TIME: hm(all[0].pressed), NAME: name(id), KIND: L.LEVEL[h.lv] ?? '', WHY: txt || FIX, ETC: short(all[0].org) + all.slice(1).map(l => `⏎${at(l.pressed)} ${short(l.org)}${l.result === 'yes' ? ' 수용 가능' : l.result ? '' : ' 결과 없음'}`).join('') }; last = d; return o;
     });
-    return { DAY: day(now), ROOM: `${r.sido} 119종합상황실`, DATE: day(r.made), UNIT: unit, BOX1: `${r.sido}119상황실 신고 접수, ${FIX} (나이, 성별, 증상)로 신고.`, BOX2: `구급차량(${unit}) 출동 및 현장도착 후 환자상태 확인한 바 ${FIX} (의식, 증상) 확인`,
-      BOX3: '*혈압 ⟦000/00⟧mmHg, 맥박 ⟦00⟧회, 호흡 ⟦00⟧회, 체온 ⟦00.0⟧℃, 산소포화도 ⟦00⟧%', BOX4: box, REASON: reason, acts, table };
+    // 환자 탭에 적은 것이 있으면 채우고, 없는 것만 파랗게 둔다. 활력징후는 현장 도착 뒤의 상태이므로 처음 잰 것
+    const pt = k => plain(r.pt?.[k]?.v).trim(), v1 = r.vital?.[0] ?? {}, num = (x, zero) => x === undefined ? `⟦${zero}⟧` : String(x), ro = s => { const c = s.charCodeAt(s.length - 1) - 0xac00; return s.endsWith('⟧') || s.endsWith(')') || (c >= 0 && c < 11172 && (c % 28 === 0 || c % 28 === 8)) ? '로' : c >= 0 && c < 11172 ? '으로' : '(으)로'; };
+    const whom = [pt('age'), pt('kind') === 'm' ? '산모' : pt('sex')].filter(Boolean).join(' '), told = pt('callnote') || pt('cc'), aware = pt('avpu').replace(' / ', ', '), sick = pt('state') || pt('cc');
+    const said = whom || told ? [whom || `${FIX} (나이, 성별)`, told || `${FIX} (증상)`].join(' ') : `${FIX} (나이, 성별, 증상)`, found = aware || sick ? [aware ? `의식 ${aware}` : `${FIX} (의식)`, sick || `${FIX} (증상)`].join(', ') : `${FIX} (의식, 증상)`;
+    return { DAY: day(now), ROOM: `${r.sido} 119종합상황실`, DATE: day(r.made), UNIT: unit, BOX1: `${r.sido}119상황실 신고 접수, ${said}${ro(said)} 신고.`, BOX2: `구급차량(${unit}) 출동 및 현장도착 후 환자상태 확인한 바 ${found} 확인`,
+      BOX3: `*혈압 ${v1.sys === undefined || v1.dia === undefined ? '⟦000/00⟧' : `${v1.sys}/${v1.dia}`}mmHg, 맥박 ${num(v1.hr, '00')}회, 호흡 ${num(v1.rr, '00')}회, 체온 ${num(v1.bt, '00.0')}℃, 산소포화도 ${num(v1.sp, '00')}%`, BOX4: box, REASON: reason, acts, table };
   }
 
   const safe = s => String(s).replace(/[\u0000-\u001f]+/g, ' ').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');

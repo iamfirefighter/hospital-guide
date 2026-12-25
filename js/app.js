@@ -91,7 +91,7 @@
     const r = S.get(id); if (r?.amb.acc !== undefined && r.owner === S.self().pid) gps.start({ ...r.amb });   // 실제 위치로 만든 방이고 내가 만든 구급대
     return '';
   }
-  function leave(show = true) { gps.stop(); hot = {}; dialed = {}; fixAt = 0; hotAsked = new Set(); hotWait = 0; $('#info').close(); $('#yes').close(); clearInterval(driving); driving = null; roomId = ''; shell = null; S.leave(); $('#app').replaceChildren(); if (show) { home(); check(); } }
+  function leave(show = true) { gps.stop(); hot = {}; dialed = {}; fixAt = 0; hotAsked = new Set(); hotWait = 0; $('#info').close(); $('#yes').close(); $('#photo').close(); clearInterval(driving); driving = null; roomId = ''; shell = null; S.leave(); $('#app').replaceChildren(); if (show) { home(); check(); } }
   // 상황실은 방 목록을 저장소에서 바로 받으므로, 비밀번호가 바뀌었는지는 2분마다 서버에 따로 묻는다
   const check = () => { if (own && me.role !== 'amb' && !locked()) server('/check', {}); };
   setInterval(() => { check(); hotAsked = new Set(); if (roomId) draw(); }, 120000);   // 고친 번호가 열린 방에도 2분 안에 나온다
@@ -241,7 +241,7 @@
   // ── 방 화면 ──
   function build(r) {
     const s = shell = { rows: new Map() };
-    const tabs = [['list', '병원'], ['area', '담당'], ['chat', '채팅'], ['log', '기록']];
+    const tabs = [['list', '병원'], ['pt', '환자'], ['area', '담당'], ['chat', '채팅'], ['log', '기록']];
     s.tabs = tabs.map(([k, t]) => el('button', { role: 'tab', 'data-k': k, onclick: () => { tab = k; draw(); } }, t));
     s.lv = graded ? [1, 2, 3, 4].map(i => el('button.sw', { onclick: () => flipLv(i) }, el(`b.lvdot.lv${i}`), L.LEVEL[i])) : [];
     s.km = KMS.map(km => el('button.sw', { onclick: () => flipKm(km) }, kmName(km)));
@@ -250,10 +250,11 @@
     s.area = el('div'); s.msgs = el('ul.log.chat'); s.logs = el('div');
     const input = el('input', { maxlength: 300, 'aria-label': '채팅 입력', placeholder: '환자 정보는 적지 마세요', autocomplete: 'off' });
     s.pages = {
-      list: el('div', {}, s.info, s.again, s.ul, s.more), area: s.area, log: s.logs,
+      list: el('div', {}, el('div.find', {}, s.q = el('input', { type: 'search', maxlength: 30, autocomplete: 'off', placeholder: '병원 이름으로 찾기 (전국)', 'aria-label': '병원 이름으로 찾기', oninput: () => { held = false; draw(); }, onkeydown: e => { if (e.key === 'Enter') s.q.blur(); } }), s.wipe = el('button', { hidden: true, onclick: () => { s.q.value = ''; draw(); s.q.focus(); } }, '지우기')), s.qn = el('p.sub', { role: 'status', hidden: true }), s.info, s.again, s.ul, s.more), area: s.area, log: s.logs,
       chat: el('div', {}, el('p.sub', {}, '환자 이름·연락처·주민번호를 적지 마세요. ' + S.chatNote), s.msgs,
-        el('form.line', { style: 'margin-top:10px', onsubmit: e => { e.preventDefault(); const text = input.value.trim(); if (!text) return; input.value = ''; S.act('chat', text).then(x => { if (!x && !input.value) input.value = text; }); } }, input, el('button.go', {}, '보내기'))),
+        el('form.line.say', { style: 'margin-top:10px', onsubmit: e => { e.preventDefault(); const text = input.value.trim(); if (!text) return; input.value = ''; S.act('chat', text).then(x => { if (!x && !input.value) input.value = text; }); } }, input, S.photo && el('button', { type: 'button', onclick: pickPhoto }, '사진'), el('button.go', {}, '보내기'))),
     };
+    s.pt = PT.panel({ el, act: (...a) => S.act(...a), offline: () => S.offline(), toast, time, H, self: () => S.self(), write: me.role === 'amb' }); s.pages.pt = s.pt.node;
     s.gps = el('div.gps');
     const mine = r.owner === S.self().pid, move = s.move = mine && practice && el('div', {}, el('h2', { style: 'margin-top:12px' }, '구급차 이동 (시연)'), el('div.line', {},
       el('select', { 'aria-label': '이동 방향', onchange: e => { heading = Number(e.target.value); } }, ['북쪽', '동쪽', '남쪽', '서쪽'].map((t, i) => el('option', { value: i * 90, selected: heading === i * 90 }, t))),
@@ -267,6 +268,35 @@
         el('div.legend', {}, [['calling', '전화 중'], ['no', '수용 불가'], ['yes', '수용 가능']].map(([k, t]) => { const i = el('b.lvdot.s' + k); i.innerHTML = ICONS[k]; return el('span', {}, i, t); })), s.gps, move)),
         el('section.card', {}, el('div.tabs', { role: 'tablist' }, s.tabs), Object.values(s.pages))));
   }
+  // ── 채팅 사진: 이 기기에서 줄여 새 JPEG로 만든다. 다시 그리므로 찍은 곳 같은 숨은 정보는 남지 않는다 ──
+  async function shrink(file) {
+    const img = await createImageBitmap(file); let data = '';
+    for (const [max, q] of [[1600, .75], [1600, .55], [1200, .5], [900, .4]]) {
+      const k = Math.min(1, max / Math.max(img.width, img.height)), c = el('canvas', { width: Math.max(1, Math.round(img.width * k)), height: Math.max(1, Math.round(img.height * k)) }), g = c.getContext('2d');
+      g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height); data = c.toDataURL('image/jpeg', q).split(',')[1]; if (data.length <= 500000) break;
+    }
+    img.close(); return data.length <= 700000 ? data : '';
+  }
+  const jpeg = data => 'data:image/jpeg;base64,' + data;
+  function pickPhoto() {
+    const room = roomId, get = cam => { const i = el('input', { type: 'file', accept: 'image/*', ...(cam ? { capture: 'environment' } : {}) }); i.onchange = () => { if (i.files[0]) preview(i.files[0], room); }; pickPhoto.i = i; i.click(); };   // pickPhoto.i = 고르는 동안 버려지지 않게 잡아 둔다
+    if (!matchMedia('(pointer: coarse)').matches) return get(false);
+    dialog('사진 보내기', '환자 얼굴, 이름, 주민번호가 나오지 않게 해 주세요.', [['사진 찍기', () => get(true), 'go'], ['사진 고르기', () => get(false)], ['취소']]);
+  }
+  async function preview(file, room) {
+    let data; try { data = await shrink(file); } catch { data = ''; } if (room !== roomId) return toast('방에서 나와 사진을 보내지 않았습니다.'); if (!data) return toast('이 사진은 열 수 없습니다. 다른 사진을 골라 주세요.');
+    const d = $('#photo'), send = el('button.go', { onclick: async () => {
+      send.disabled = true; send.textContent = '보내는 중…'; const ok = await S.act('photo', data); if (room !== roomId) return; if (ok) { if (send.isConnected) d.close(); return toast('사진을 보냈습니다.'); }
+      send.disabled = false; send.textContent = '다시 보내기'; if (ok === false) toast('사진을 보내지 못했습니다.');
+    } }, '보내기');
+    d.replaceChildren(el('h2', {}, '이 사진을 보낼까요?'), el('p.warn', {}, '환자 얼굴, 이름, 주민번호가 보이면 보내지 마세요.'), el('img', { src: jpeg(data), alt: '보낼 사진' }), el('p.sub', {}, '방에 있는 모두가 봅니다. 6시간이 지나면 볼 수 없고, 방을 닫으면 지웁니다.'), el('div.line', {}, el('button', { onclick: () => d.close() }, '취소'), send)); if (!d.open) d.showModal();
+  }
+  async function seePhoto(c) {
+    const d = $('#photo'), room = roomId, box = el('p.sub', {}, '사진을 받는 중…'); d.replaceChildren(el('p.sub', {}, `${time(c.at)} ${c.by}`), box, el('div.line', {}, el('button.go', { onclick: () => d.close() }, '닫기'))); if (!d.open) d.showModal();
+    let v = null; try { v = await S.photo(c.photo); } catch { /* 아래에서 알린다 */ } if (room !== roomId || !box.isConnected) return;
+    if (!v) { box.textContent = v === null ? '연결이 안 돼 사진을 받지 못했습니다. 닫고 다시 눌러 주세요.' : '지워졌거나 6시간이 지난 사진입니다.'; return; }
+    const img = el('img', { src: jpeg(v), alt: `${c.by}이 보낸 사진` }); img.onclick = () => img.classList.toggle('full'); box.replaceWith(el('div.view', {}, img), el('p.sub', {}, '사진을 누르면 커집니다.'));
+  }
   function step() {                                 // 1km 이동 = 시속 60km로 1분
     S.act('step', heading);
   }
@@ -279,7 +309,7 @@
     const d = $('#ask'); asking = ''; d.classList.remove('big'); d.replaceChildren(el('h2', {}, title), el('p', { style: 'overflow-wrap:anywhere' }, text), el('div.line', {}, buttons.map(([t, f, c]) => el('button.' + (c ?? ''), { onclick: () => { d.close(); f?.(); } }, t)))); d.showModal();
   }
   function close() {
-    dialog('방을 닫을까요?', '위치·채팅·전화 기록이 모두 지워지고 되돌릴 수 없습니다. '+ (me.admin ? '이송지연 보고서나 전화 기록이 필요하면 먼저 받으세요.' : '기록이 필요하면 먼저 엑셀용 파일로 받으세요.'),
+    dialog('방을 닫을까요?', '위치·환자 정보·채팅·전화 기록이 모두 지워지고 되돌릴 수 없습니다. '+ (me.admin ? '이송지연 보고서나 전화 기록이 필요하면 먼저 받으세요.' : '기록이 필요하면 먼저 엑셀용 파일로 받으세요.'),
       [['취소'], ...(me.admin ? [['보고서 받기', report]] : []), ['기록 받기', save], ['방 닫기', () => S.close(roomId), 'no']]);
   }
   // 이송지연 보고(한글 파일). 서식은 누를 때만 받아 오고, 만드는 일은 이 기기 안에서만 한다
@@ -343,7 +373,7 @@
   // 핫라인: 상황실이 들어온 방에서만 서버가 준다. 이 화면의 기억에만 두고 방을 나가면 지운다
   let hot = {}, hotAsked = new Set(), hotBusy = false, hotWait = 0;
   async function getHot(r, v) {
-    if (!api || !r.hot || hotBusy || Date.now() < hotWait) return; const ids = v.filter(x => (x.min !== undefined || x.st) && !hotAsked.has(x.id)).map(x => x.id).slice(0, 20); if (!ids.length) return;
+    if (!api || !r.hot || hotBusy || Date.now() < hotWait) return; const ids = v.filter(x => (x.min !== undefined || x.st || x.hit) && !hotAsked.has(x.id)).map(x => x.id).slice(0, 20); if (!ids.length) return;
     hotBusy = true; const room = roomId, got = await server('/hotline', { room, ids }); hotBusy = false; if (room !== roomId) return; if (!got) { hotWait = Date.now() + 10000; return; }
     for (const i of ids) hotAsked.add(i); for (const i of ids) if (got.tel[i]) hot[i] = got.tel[i]; else delete hot[i]; draw();
   }
@@ -366,13 +396,13 @@
     const c = x.call, p = c && r.people[c.pid], caller = p ? `${p.name} · ${p.org}` : c?.by, mayI = L.mayTouch(c, S.self()),   // 좁은 화면에서 잘려도 누가 걸었는지 보이게 이름부터
       btn = (cls, t, f, more) => el('button' + cls, { onclick: f, 'data-f': x.id + t, ...more }, t);
     const why = x.st === 'no' ? L.whyText(L.lastLog(r, x.id)) : '';
-    const act = !x.st ? [btn('.go', '내가 전화', () => call(x), { 'aria-label': `${x.name} 내가 전화합니다` })]
+    const act = !x.st ? [btn('.go', '내가 전화', () => call(x), { 'aria-label': `${x.name} 내가 전화합니다` }), x.hit && x.min === undefined && !x.wait && !x.noRoad && btn('.other', '시간 보기', () => S.act('time', x.id), { 'aria-label': `${x.name} 소요시간 보기` })].filter(Boolean)
       : x.st === 'calling' ? (mayI ? [btn('.no', '수용 불가', () => refuse(x.id)), btn('.yes', '수용 가능', () => accept(x.id)), hot[x.id]?.length > 1 && btn('.other', '다른 번호', () => pickTel(x), { 'aria-label': `${x.name} 다른 번호로 걸기` })].filter(Boolean) : [])
       : [x.st === 'no' && (x.soon || x.last) && btn('.go.other', '다시 전화', () => recall(x), { 'aria-label': `${x.name} 다시 전화합니다` }), mayI && x.st === 'no' && btn('.why', why ? '이유 고치기' : '이유 넣기', () => askWhy(x.id)), mayI && btn('', '고치기', () => dialog(`${x.name} 결과를 고칠까요?`, '미전화 상태로 돌아가 다시 전화할 수 있습니다. 고친 기록은 남습니다.', [['취소'], ['고치기', () => { undid.add(x.id); S.act('reopen', x.id).then(ok => { if (!ok) undid.delete(x.id); }); }, 'go']]))];
-    const tags = [why && ['why', why], x.mine && ['mine', '내 담당'], x.out && ['out', '반경 밖'], x.isNew && ['new', '새로 들어옴'], x.fit && ['fit', `${r.dept} 등록`], r.dept && !x.depts.length && ['', '과목 정보 없음']].filter(Boolean);
-    return el(`li.h.${x.st}.${x.dim ? 'dim' : ''}`, { 'data-id': x.id }, el('div.num', {}, x.no ? String(x.no) : '-'),
+    const tags = [x.hit && ['hit', '찾은 병원'], why && ['why', why], x.mine && ['mine', '내 담당'], x.out && ['out', '반경 밖'], x.off && ['out', '꺼 둔 등급'], x.isNew && ['new', '새로 들어옴'], x.fit && ['fit', `${r.dept} 등록`], r.dept && !x.depts.length && ['', '과목 정보 없음']].filter(Boolean);
+    return el(`li.h.${x.st}.${x.dim && !x.hit ? 'dim' : ''}.${x.hit ? 'hit' : ''}`, { 'data-id': x.id }, el('div.num', {}, x.no ? String(x.no) : '-'),
       el('div.info', {}, el('div.name', { title: x.full }, x.name),
-        el('div.meta', {}, el('b', {}, x.min === undefined ? (x.noRoad ? '차로 못 감' : x.wait ? '시간 확인 중' : '시간 미확인') : `${x.min}분${real && !live ? '(가짜)' : ''}`), ` · ${x.km === undefined ? (x.noRoad ? '헬기 확인' : x.wait ? '거리 확인 중' : '거리 미확인') : `도로 ${x.km < 10 ? x.km.toFixed(1) : Math.round(x.km)}km`} · ${x.sido}${L.LEVEL[x.lv] ? ` ${L.LEVEL[x.lv]}` : ''}`),
+        el('div.meta', {}, el('b', {}, x.min === undefined ? (x.noRoad ? '차로 못 감' : x.wait ? '시간 확인 중' : '시간 미확인') : `${x.min}분${real && !live ? '(가짜)' : ''}`), ` · ${x.km === undefined ? (x.noRoad ? '헬기 확인' : x.wait ? '거리 확인 중' : x.hit ? `직선 ${Math.round(x.d)}km` : '거리 미확인') : `도로 ${x.km < 10 ? x.km.toFixed(1) : Math.round(x.km)}km`} · ${x.sido}${L.LEVEL[x.lv] ? ` ${L.LEVEL[x.lv]}` : ''}`),
         el('div.meta.tel', {}, `☎ ${x.tel || '번호 없음'}`, hot[x.id] && el('b', {}, el('span.dot', {}, ' · '), `핫라인 ${hot[x.id][0].n}`, hot[x.id].length > 1 && el('span.plus', {}, ` 외 ${hot[x.id].length - 1}개`))), el('div.meta.by', {}, c && `${time(c.at)} ${caller}`), el('div.tags', {}, tags.map(([k, t]) => el('span.tag.' + k, {}, t)))), el('div.side', {}, el('div.st', {}, x.st === 'no' ? '✕ 수용 불가' : x.st === 'yes' ? '★ 수용 가능' : x.st === 'calling' ? '전화 중' : '미전화'), !!api && btn('.det', '세부정보', () => showInfo(x, r.dept), { 'aria-label': `${x.name} 세부정보` })), el('div.act', {}, act));
   }
   // 카카오맵을 못 쓸 때의 그림. 크기와 방향은 실제 비율
@@ -400,11 +430,15 @@
     // 가까운 곳을 모두 돌았으면 다시 걸 곳을 목록 위에 알린다. 새로 걸 곳이 하나도 없으면 나머지 수용 불가에도 '다시 전화'를 보인다
     const p = L.recommend(v), a = p.again && !v.some(x => x.st === 'yes') ? p.x : null, none = !L.nextCall(v); for (const x of v) x.last = none;
     const asig = a && JSON.stringify([a.id, refused(r, a)]); if (shell.asig !== asig) { shell.asig = asig; shell.again.hidden = !a; shell.again.replaceChildren(...(a ? [el('div.grow', {}, el('b', {}, `다시 전화해 볼 병원: ${a.name}`), el('div.sub', {}, `가까운 병원을 모두 전화했습니다. ${refused(r, a)}`)), el('button.go', { onclick: () => recall(a) }, '다시 전화')] : [])); }
+    // 이름으로 찾은 병원은 멀어도 맨 위에 올리고, 나머지 목록은 그 아래에 그대로 둔다
+    const q = shell.q.value.trim(), { found, n } = L.search(r, H, S.self(), S.clock(r), q, v, V()), ids = new Set(found.map(x => x.id)); shell.wipe.hidden = !shell.q.value; shell.qn.hidden = !q;
+    shell.qn.textContent = !n ? '찾는 병원이 없습니다. 이름의 일부만 적어 보세요.' : `찾은 병원 ${n}곳${n > found.length ? ` 중 가까운 ${found.length}곳` : ''}을 맨 위에 보여 줍니다.`;
+    if (n && n <= 10) getHot(r, found); v = [...found, ...v.filter(x => !ids.has(x.id))];
     // 바뀐 줄만 새로 그려 누르는 도중 버튼이 사라지지 않게 한다
     const focus = document.activeElement?.dataset?.f, live = new Set(v.map(x => x.id));
     for (const [id, o] of shell.rows) if (!live.has(id)) { o.n.remove(); shell.rows.delete(id); }
     v.forEach((x, i) => {
-      const sig = JSON.stringify([x.no, x.min, x.d.toFixed(0), x.call, x.mine, x.dim, x.isNew, x.out, x.wait, x.km, hot[x.id], L.whyText(L.lastLog(r, x.id)), x.soon, x.last]); let o = shell.rows.get(x.id);
+      const sig = JSON.stringify([x.no, x.min, x.d.toFixed(0), x.call, x.mine, x.dim, x.isNew, x.out, x.wait, x.km, hot[x.id], L.whyText(L.lastLog(r, x.id)), x.soon, x.last, x.hit, x.off, x.failed]); let o = shell.rows.get(x.id);
       if (o?.sig !== sig) { const n = row(x, r); o?.n.replaceWith(n); shell.rows.set(x.id, o = { n, sig }); }
       if (shell.ul.children[i] !== o.n) shell.ul.insertBefore(o.n, shell.ul.children[i] ?? null);
     });
@@ -419,7 +453,7 @@
       ...cov.map(c => el(`div.area.${c.state}`, {}, el('strong', {}, `${c.area} · 병원 ${c.n}곳`), L.AREAS[c.area]?.length > 1 && el('span.sub', {}, ` ${L.AREAS[c.area].join('·')}`), c.state === 'none' ? el('p.s-calling', {}, '미배정: 전화할 사람이 없습니다') : c.state === 'many' && el('p.sub', {}, `${c.pids.length}명이 함께 맡습니다`),
         el('div.line', {}, can ? people.map(p => { const on = c.pids.includes(p.pid); return el('button.chip', { 'aria-pressed': String(on), 'data-f': c.area + p.pid, onclick: () => S.act('assign', c.area, p.pid, !on) }, `${p.org} ${p.name}`); }).concat(away ? el('button.chip', { disabled: true }, `${room} (아직 안 들어옴)`) : []) : c.pids.map(p => `${r.people[p].org} ${r.people[p].name}`).join(', ')))),
       el('h2', { style: 'margin-top:14px' }, '담당 변경 기록'), r.assignLog.length ? el('ul.log', {}, [...r.assignLog].reverse().map(a => el('li', {}, `${time(a.at)} ${a.by}: ${a.area} 담당 ${a.on ? '지정' : '해제'} → ${a.to}`))) : el('p.sub', {}, '아직 없습니다.'));
-    const bad = cov.filter(c => c.state === 'none').length, t = shell.tabs[1]; t.textContent = bad ? `담당 (확인 ${bad})` : '담당';
+    const bad = cov.filter(c => c.state === 'none').length, t = tabOf('area'); t.textContent = bad ? `담당 (확인 ${bad})` : '담당';
   }
   function drawStage(r) {
     const s = L.stage(r), can = a => L.canMark(r, a, me);
@@ -442,11 +476,18 @@
       old && el('p.s-calling', {}, mine ? '새 위치를 보내지 못하고 있습니다.' : '새 위치가 오지 않습니다. 구급대 휴대폰 화면이 꺼졌거나 앱이 닫혔을 수 있습니다.'), err && el('p.s-calling', {}, err), (err || (old && mine)) && el('button', { onclick: () => { gps.now(); toast('위치를 다시 찾습니다.'); } }, '위치 다시 받기')].filter(Boolean));
     if (shell.move) shell.move.hidden = acc !== undefined;    // 실제 위치를 쓰는 방에서는 이동 연습을 감춘다
   }
+  const tabOf = k => shell.tabs.find(t => t.dataset.k === k);
+  // 다른 사람이 환자 정보를 새로 적었으면 탭에 점을 찍는다
+  function drawPt(r) {
+    shell.pt.draw(r); const at = Math.max(0, ...[...Object.values(r.pt ?? {}), ...(r.vital ?? [])].filter(x => x.pid !== S.self().pid).map(x => x.at)), key = 'hosp-pt-' + roomId; if (tab === 'pt' && !document.hidden) sessionStorage.setItem(key, at);
+    const news = at > Number(sessionStorage.getItem(key) ?? 0), t = tabOf('pt'); t.textContent = news ? '환자 ●' : '환자'; t.classList.toggle('has', news); if (news) t.setAttribute('aria-label', '환자 (새로 적은 것 있음)'); else t.removeAttribute('aria-label');
+  }
+  setInterval(() => shell?.pt.retry(), 5000);
   function drawRest(r) {
     const stick = shell.msgs.scrollTop + shell.msgs.clientHeight >= shell.msgs.scrollHeight - 8;
-    shell.msgs.replaceChildren(...r.chat.map(c => el('li', {}, el('span.sub', {}, `${time(c.at)} ${c.by} `), c.text))); if (stick) shell.msgs.scrollTop = 1e9;
+    shell.msgs.replaceChildren(...r.chat.map(c => el('li', {}, el('span.sub', {}, `${time(c.at)} ${c.by} `), c.photo ? el('button.pic', { onclick: () => seePhoto(c) }, '사진 보기') : c.text))); if (stick) shell.msgs.scrollTop = 1e9;
     if (tab === 'chat' && !document.hidden) markRead(r);
-    const news = unread(r), t = shell.tabs[2]; t.textContent = news ? `채팅 (새 ${news})` : '채팅'; t.classList.toggle('has', news > 0);
+    const news = unread(r), t = tabOf('chat'); t.textContent = news ? `채팅 (새 ${news})` : '채팅'; t.classList.toggle('has', news > 0);
     shell.logs.replaceChildren(el('div.line', {}, el('p.sub.grow', {}, '버튼을 누른 기록이며 실제 통화 여부의 증명이 아닙니다.'), me.admin && el('button.go', { onclick: report }, '이송지연 보고서 만들기'), el('button', { onclick: save, disabled: !r.log.length }, '엑셀용 파일 받기')),
       el('ul.log', {}, [...r.log].reverse().map(l => el('li', {}, `${H.find(h => h.id === l.hid).name} · ${l.org} ${l.name} · 전화 ${time(l.pressed)} · ${l.result ? `${L.RES[l.result]} ${time(l.ended)}${L.whyText(l) && ` (${L.whyText(l)})`}` : '결과 없음'}${l.reopened ? ` · ${time(l.reopened)} 고침` : ''}`))));
     shell.logs.append(el('h2', { style: 'margin-top:14px' }, '처리 단계 기록'), el('ul.log', {}, el('li', {}, `${time(r.made)} ${r.unit}: 병원 선정 요청`), (r.steps ?? []).map(s => el('li', {}, `${time(s.at)} ${s.by}: ${L.STEP[s.act]}`))));
@@ -467,7 +508,7 @@
     for (const b of shell.lv) b.setAttribute('aria-pressed', String(lv.includes(shell.lv.indexOf(b) + 1)));
     for (const b of shell.km) b.setAttribute('aria-pressed', String(pick().km.includes(KMS[shell.km.indexOf(b)])));
     const v = L.rows(r, H, S.self(), S.clock(r), order, V()); order = v.map(x => x.id);
-    drawMap(r, v); drawList(r, v); getHot(r, v); drawArea(r); drawStage(r); drawGps(r); drawRest(r); tellYes(r, v);
+    drawMap(r, v); drawList(r, v); getHot(r, v); drawArea(r); drawStage(r); drawGps(r); drawPt(r); drawRest(r); tellYes(r, v);
     for (const t of shell.tabs) t.setAttribute('aria-selected', String(t.dataset.k === tab));
     for (const k in shell.pages) shell.pages[k].hidden = k !== tab;
   }
@@ -483,6 +524,7 @@
   $('#mine').addEventListener('click', () => { editing = 'edit'; after = null; leave(); fillWho(); });
   who.addEventListener('change', () => { after = null; if (who.value === 'new') { editing = 'new'; leave(); fillWho(); } else choose(find(who.value)); });
   $('#yes').addEventListener('close', e => { if (e.target.open) return; e.target.replaceChildren(); if (!newsAt || !Object.keys(news).length) return; sawYes(newsAt.id, newsAt.h); news = {}; newsAt = null; });
+  $('#photo').addEventListener('close', e => { if (!e.target.open) e.target.replaceChildren(); });
   $('#ask').addEventListener('close', e => { if (!e.target.open) { e.target.replaceChildren(); asking = ''; } });
   // 새로 고치면 보던 방으로, 통화 중에 앱이 닫혔으면 전화하던 방으로 돌아간다
   async function resume() {

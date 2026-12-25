@@ -29,7 +29,8 @@
     for (const c in s.assign) if (AREA[c]) r.assign[AREA[c]] = { ...s.assign[c] };
     r.assignLog = Object.values(s.assignLog ?? {}).sort((a, b) => a.at - b.at).map(a => ({ at: a.at, by: who(a.by), area: AREA[a.sido] ?? NAME[a.sido], to: who(a.to), on: a.on }));
     r.steps = Object.values(s.steps ?? {}).sort((a, b) => a.at - b.at).map(x => ({ at: x.at, by: who(x.pid), act: x.act }));
-    r.chat = Object.values(s.chat ?? {}).sort((a, b) => a.at - b.at).map(c => ({ at: c.at, by: who(c.pid), text: c.text }));
+    r.chat = Object.entries(s.chat ?? {}).map(([k, c]) => ({ ...c, id: k })).sort((a, b) => a.at - b.at).map(c => ({ at: c.at, by: who(c.pid), text: c.text, ...(c.photo ? { photo: c.id } : {}) }));
+    r.pt = Object.fromEntries(Object.entries(s.pt ?? {}).map(([k, x]) => [k, { v: x.v, at: x.at, pid: x.pid, by: who(x.pid) }])); r.vital = Object.entries(s.vital ?? {}).map(([k, x]) => ({ ...x, id: k, by: who(x.pid) })).sort((a, b) => a.at - b.at);
     return r;
   }
 
@@ -41,7 +42,7 @@
     const sign = (room, i) => ({ [`hospital/proof/${room}/${i.pid}`]: { k: i.k, t: NOW } });
     function lost() { if (!id || off) return; off = true; draw(); }
     // 여러 칸을 한 번에 쓴다. 규칙이 막으면 false, 연결이 안 되면 null(끊긴 것으로 표시)
-    async function post(b) { try { return (await fetch(`${db}/.json`, { method: 'PATCH', body: JSON.stringify(b), signal: AbortSignal.timeout(10000) })).ok; } catch { toast('연결이 끊겨 저장하지 못했습니다.'); lost(); return null; } }
+    async function post(b, ms = 10000) { try { return (await fetch(`${db}/.json`, { method: 'PATCH', body: JSON.stringify(b), signal: AbortSignal.timeout(ms) })).ok; } catch { toast('연결이 끊겨 저장하지 못했습니다.'); lost(); return null; } }
     const adminKey = () => who().role === 'chief' ? 'chief' : 'boss';   // 시도 구급상황관리센터용 값과 중앙구급상황관리센터용 값은 규칙에서 할 수 있는 일이 다르다
     const send = (b, boss) => post({ ...Object.fromEntries(Object.entries(b).map(([k, v]) => [path(k), v])), ...sign(id, my), ...(boss && my.boss ? sign(id, { pid: adminKey(), k: my.boss }) : {}) });
     // 이 기기의 방별 비밀값. 이 기기에만 둔다.
@@ -124,6 +125,7 @@
     }
     setInterval(refresh, 3000); setTimeout(refresh);
 
+    const pics = new Map();                          // 한 번 받은 사진. 방을 나가면 버린다
     const event = (hid, act) => ({ [`log/${newId(8)}`]: { hid, pid: my.pid, act, at: NOW } });
     const give = (area, pid, on) => { const code = Object.keys(AREA).find(c => AREA[c] === area); return { [`assign/${code}/${pid}`]: on || null, [`assignLog/${newId(8)}`]: { sido: code, to: pid, on, by: my.pid, at: NOW } }; };
     const acts = {
@@ -134,7 +136,11 @@
       assign: (area, pid, on) => L.canAssign(view, who()) && send(give(area, pid, on), true),
       mark: act => { if (!L.canMark(view, act, who())) return false; const a = L.autoArea(view, act); return send({ [`steps/${newId(8)}`]: { pid: my.pid, act, at: NOW }, ...(act === 'join' ? { joined: my.pid } : {}), ...(a ? give(a, my.pid, true) : {}) }, true); },
       chat: text => send({ [`chat/${newId(8)}`]: { pid: my.pid, text, at: NOW } }),
+      pt: b => send(Object.fromEntries(Object.entries(b).map(([k, v]) => [`pt/${k}`, { v, pid: my.pid, at: NOW }]))), vital: x => send({ [`vital/${newId(8)}`]: { ...x, pid: my.pid, at: NOW } }), unvital: i => send({ [`vital/${i}`]: null }),   // 환자 탭
+      // 사진은 방과 다른 자리에 두고 채팅 한 줄과 함께 올린다. 올리는 데 1분까지 기다린다
+      photo: data => { const i = newId(8), at = `hospital/photo/${id}/${i}`; pics.set(i, data); return post({ [path(`chat/${i}`)]: { pid: my.pid, text: '사진', photo: true, at: NOW }, [at]: data, ...sign(id, my) }, 60000).then(ok => { if (!ok) pics.delete(i); return ok; }); },
       more: async order => { const ids = L.nextIds(view, H, self(), order, server(), picked()); if (!ids.length) return 0; return await send(Object.fromEntries(ids.map(h => [`ask/${h}`, { pid: my.pid, at: NOW }]))) ? ids.length : 0; },
+      time: hid => send({ [`ask/${hid}`]: { pid: my.pid, at: NOW } }),   // 검색한 병원 한 곳의 시간
       place: p => { own.pos = { lat: p.lat, lon: p.lon }; return send({ amb: { ...own.pos, acc: p.acc, at: NOW } }); },
       step: heading => { L.move(own.pos, heading); own.skew += 60000; return send({ amb: { ...own.pos, at: NOW } }); },
     };
@@ -147,6 +153,8 @@
         making.add(room); let ok = false; try { ok = !!await ask('/create', { room, unit: me.org, dept, pid: i.pid, k: i.k, amb: at }); } finally { making.delete(room); }   // 관리자 값은 서버가 붙인다. 구급대 기기는 모른다
         if (!ok) forget(room); return ok ? room : '';
       },
+      // 누를 때만 받는다. 없거나 6시간이 지났으면 ''
+      async photo(i) { if (pics.has(i)) return pics.get(i); const room = id, r = await fetch(`${db}/hospital/photo/${room}/${i}.json`, { cache: 'no-store', signal: AbortSignal.timeout(30000) }); if (r.status >= 500) throw new Error('서버'); const v = r.ok ? await r.json() : null; if (typeof v !== 'string') return ''; if (room === id) pics.set(i, v); return v; },
       invited() {},
       async enter(room) {
         const me = who(); let s; try { s = await read(base + room); } catch { return '연결이 안 돼 방을 열지 못했습니다. 잠시 뒤 다시 눌러 주세요.'; }   // 연결이 안 된 것을 닫힌 방으로 보고 이 기기의 비밀값을 지우면 안 된다
@@ -169,11 +177,11 @@
       // 전화하고 돌아왔을 때: 멈춘 동안 연결이 살아 있었는지 알 수 없으니 바로 새로 받는다
       wake() { if (id && es && !off) { es.close(); open(id); } else recover(); },
       poke: () => tick(),
-      leave() { opened = null; known.delete(id); es?.close(); es = null; id = ''; tree = view = my = own = null; off = false; setTimeout(refresh); },
+      leave() { opened = null; pics.clear(); known.delete(id); es?.close(); es = null; id = ''; tree = view = my = own = null; off = false; setTimeout(refresh); },
       reset() { list = []; known = new Map(); setTimeout(refresh); },
       act: async (name, ...a) => { if (!view) return false; if (off) { toast('연결이 끊겨 있어 저장하지 못합니다. 다시 연결되면 눌러 주세요.'); return null; } return acts[name](...a); },
       async close(room) {
-        const people = Object.keys(tree?.people ?? {}), i = my, sido = NAME[tree?.sido]; if (room !== id || !await post({ [base + room]: null, ...sign(room, i), ...(i.boss ? sign(room, { pid: adminKey(), k: i.boss }) : {}) })) return toast('방을 닫지 못했습니다.'); ask('/closed', { room, sido });
+        const people = Object.keys(tree?.people ?? {}), i = my, sido = NAME[tree?.sido]; if (room !== id || !await post({ [base + room]: null, ...sign(room, i), ...(i.boss ? sign(room, { pid: adminKey(), k: i.boss }) : {}) })) return toast('방을 닫지 못했습니다.'); ask('/closed', { room, sido }); fetch(`${db}/hospital/photo/${room}.json`, { method: 'DELETE' }).catch(() => {});
         for (const p of [...people, 'boss', 'chief']) for (const k of ['proof', 'key']) fetch(`${db}/hospital/${k}/${room}/${p}.json`, { method: 'DELETE' }).catch(() => {});
       },
     };

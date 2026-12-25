@@ -106,6 +106,14 @@
   const areaOf = sido => Object.keys(AREAS).find(a => AREAS[a].includes(sido)) ?? sido;
   const myAreas = (r, me) => Object.keys(r.assign).filter(a => r.assign[a][me.pid]);
 
+  // 이름으로 찾기: 등급·반경과 상관없이 전국에서, 적은 낱말이 모두 들어간 병원을 가까운 순으로. list = 지금 목록(번호를 그대로 쓴다)
+  const FIND_N = 20, flat = s => String(s ?? '').toLowerCase().replace(/\s+/g, '');
+  function search(r, H, me, now, q, list, V = ALL) {
+    const words = String(q ?? '').trim().split(/\s+/).filter(Boolean).map(flat); if (!words.length) return { found: [], n: 0 };
+    const hit = new Set(H.filter(h => { const t = [h.sido, h.name, h.full].map(flat).join('|'); return words.every(w => t.includes(w)); }).map(h => h.id)), have = new Map(list.map(x => [x.id, x]));
+    const all = rows(r, H.filter(h => hit.has(h.id)), me, now, [], { lv: null, km: [1000] }).sort((a, b) => a.d - b.d).map(x => ({ ...(have.get(x.id) ?? { ...x, no: undefined, out: x.d > reach(V), off: !on(V, x) }), hit: true }));
+    return { found: all.slice(0, FIND_N), n: all.length };
+  }
   function rows(r, H, me, now, order, V = ALL) {
     const mine = myAreas(r, me);
     const all = H.map(h => ({
@@ -241,6 +249,6 @@
     lines.push(['버튼을 누른 기록이며 실제 통화 여부의 증명이 아닙니다.']);
     return '\ufeff' + lines.map(a => a.map(cell).join(',')).join('\r\n');
   }
-  const api = { C, fix, GPS_OLD_MS, SIDOS: Object.keys(START), person, nextCall, recommend, AREAS, areaOf, distKm, shortName, newRoom, update, nextIds, move, ready, take, answer, moreRoutes, rings, grow, rows, claim, result, reopen, WHY, whyText, lastLog, why, mayTouch, assign, coverage, canSee, unread, expire, STEP, stage, canMark, canAssign, autoArea, mark, queue, csv, RES, LEVEL };
+  const api = { C, fix, GPS_OLD_MS, SIDOS: Object.keys(START), person, nextCall, recommend, AREAS, areaOf, distKm, shortName, newRoom, update, nextIds, move, ready, take, answer, moreRoutes, rings, grow, rows, claim, result, reopen, WHY, whyText, lastLog, why, mayTouch, assign, coverage, canSee, unread, expire, STEP, stage, canMark, canAssign, autoArea, mark, queue, csv, RES, LEVEL, search, ask };
   if (typeof module !== 'undefined') module.exports = api; else root.L = api;
 })(globalThis);
