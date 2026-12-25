@@ -49,21 +49,22 @@
     const identity = room => { const i = saved(room) ?? { pid: newId(8), k: newId(16) }; localStorage.setItem(idKey(room), JSON.stringify(i)); return i; };
     const forget = room => localStorage.removeItem(idKey(room));
 
+    // 처음 들어갈 때 기다리는 것. 첫 연결이 끊겨 recover가 새로 이어도 그 연결이 답한다. 15초 안에 아무 답이 없으면 null
+    let opened = null;
+    const first = room => new Promise(ok => { const done = v => { if (opened !== done) return; opened = null; clearTimeout(t); ok(v); }, t = setTimeout(() => done(null), 15000); opened = done; open(room); });
     function open(room) {
-      return new Promise(ok => {
-        es = new EventSource(`${db}/${base}${room}.json`); const mine = es;
-        const on = kind => e => { if (es !== mine) return; off = false; heard = Date.now(); tree = apply(tree, kind, JSON.parse(e.data)); view = tree?.made ? toRoom(id, tree) : null; if (!view) forget(room); ok(!!view); draw(); tick(); };
-        es.addEventListener('put', on('put')); es.addEventListener('patch', on('patch'));
-        es.addEventListener('cancel', () => { if (es === mine) { es.close(); view = null; draw(); } ok(false); });
-        es.addEventListener('keep-alive', () => { if (es === mine) heard = Date.now(); });
-        es.onerror = () => { if (es === mine) lost(); };
-      });
+      es = new EventSource(`${db}/${base}${room}.json`); const mine = es; heard = Date.now();
+      const on = kind => e => { if (es !== mine) return; off = false; heard = Date.now(); tree = apply(tree, kind, JSON.parse(e.data)); view = tree?.made ? toRoom(id, tree) : null; if (!view) forget(room); opened?.(!!view); draw(); tick(); };
+      es.addEventListener('put', on('put')); es.addEventListener('patch', on('patch'));
+      es.addEventListener('cancel', () => { if (es === mine) { es.close(); view = null; opened?.(false); draw(); } });
+      es.addEventListener('keep-alive', () => { if (es === mine) heard = Date.now(); });
+      es.onerror = () => { if (es === mine) lost(); };
     }
     // 끊기면 3초마다 살펴보고, 다시 되면 방 전체를 새로 받는다
     async function recover() {
       if (!id || !es) return; if (!off && Date.now() - heard > api.QUIET_MS) lost(); if (!off) return;
       const room = id; try { await fetch(`${db}/${path('made')}.json`, { cache: 'no-store', signal: AbortSignal.timeout(2500) }); } catch { return; }
-      if (room === id && off) { es.close(); heard = Date.now(); open(room); }
+      if (room === id && off) { es.close(); open(room); }
     }
     setInterval(recover, 3000); addEventListener('offline', lost); addEventListener('online', recover);
     const isOwner = () => view?.owner === my?.pid;
@@ -162,13 +163,13 @@
           const at = await read(path(`people/${my.pid}/at`)).catch(() => null); if (at) offset = at - Date.now();
         }
         own = { pos: { lat: s.amb.lat, lon: s.amb.lon }, skew: 0, calls: 0, routeAt: s.route && s.calc ? { ...s.calc, at: server() } : null, seen: Object.fromEntries([...Object.keys(s.fresh ?? {}), ...(s.calc ? H.filter(h => L.distKm(s.calc, h) <= 50).map(h => h.id) : [])].map(h => [h, 1])) };
-        if (!await open(room)) { this.leave(); return '없거나 닫힌 방입니다.'; }
+        const up = await first(room); if (!up) { this.leave(); return up === null ? '연결이 안 돼 방을 열지 못했습니다. 잠시 뒤 다시 눌러 주세요.' : '없거나 닫힌 방입니다.'; }
         return '';
       },
       // 전화하고 돌아왔을 때: 멈춘 동안 연결이 살아 있었는지 알 수 없으니 바로 새로 받는다
       wake() { if (id && es && !off) { es.close(); open(id); } else recover(); },
       poke: () => tick(),
-      leave() { known.delete(id); es?.close(); es = null; id = ''; tree = view = my = own = null; off = false; setTimeout(refresh); },
+      leave() { opened = null; known.delete(id); es?.close(); es = null; id = ''; tree = view = my = own = null; off = false; setTimeout(refresh); },
       reset() { list = []; known = new Map(); setTimeout(refresh); },
       act: async (name, ...a) => { if (!view) return false; if (off) { toast('연결이 끊겨 있어 저장하지 못합니다. 다시 연결되면 눌러 주세요.'); return null; } return acts[name](...a); },
       async close(room) {
