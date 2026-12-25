@@ -169,8 +169,8 @@
     r.assignLog.push({ at: now, by: who(me), area, to: who(r.people[pid]), on });
     return true;
   }
-  // 처리 단계: 구급대 요청(방 만들기) → 시도 구급상황관리센터 처리 → 중앙구급상황관리센터 지원 요청 → 중앙구급상황관리센터 합류. 기록을 덧붙이고 지금 단계는 기록에서 읽는다
-  const STEP = { take: '시도 구급상황관리센터 처리 시작', help: '중앙구급상황관리센터 지원 요청', cancel: '중앙구급상황관리센터 지원 요청 취소', join: '중앙구급상황관리센터 합류', ncall: '중앙응급의료상황실 지원 요청', ncancel: '중앙응급의료상황실 지원 요청 취소', njoin: '중앙응급의료상황실 합류' };
+  // 처리 단계: 구급대 요청(방 만들기) → 시도 구급상황관리센터 처리 → 중앙 구급상황관리센터 지원 요청 → 중앙 구급상황관리센터 합류. 기록을 덧붙이고 지금 단계는 기록에서 읽는다
+  const STEP = { take: '시도 구급상황관리센터 처리 시작', help: '중앙 구급상황관리센터 지원 요청', cancel: '중앙 구급상황관리센터 지원 요청 취소', join: '중앙 구급상황관리센터 합류', ncall: '중앙응급의료상황실 지원 요청', ncancel: '중앙응급의료상황실 지원 요청 취소', njoin: '중앙응급의료상황실 합류' };
   function stage(r) {
     let take, help, join, ncall, njoin;                // n = 중앙응급의료상황실. 시도 구급상황관리센터가 요청하고, 큰 단계(now)와는 따로 간다
     for (const s of r.steps ?? []) if (s.act === 'ncall') ncall ??= s; else if (s.act === 'ncancel') { if (!njoin) ncall = undefined; } else if (s.act === 'njoin') njoin ??= s; else if (s.act === 'take') take ??= s; else if (s.act === 'help') help ??= s; else if (s.act === 'cancel') { if (!join) help = undefined; } else join ??= s;
@@ -181,7 +181,7 @@
     if (act === 'njoin') return me.role === 'nemc' && !s.njoin;
     return act === 'join' ? me.role === 'chief' && !s.join : me.role === 'deputy' && me.sido === r.sido && (act === 'take' ? !s.take : act === 'help' ? !s.help && !s.join : act === 'cancel' ? !!s.help && !s.join : act === 'ncall' ? !s.ncall && !s.njoin : act === 'ncancel' && !!s.ncall && !s.njoin);
   }
-  // 담당 지정은 한 번에 한쪽만: 처음에는 그 시도의 시도 구급상황관리센터, 중앙구급상황관리센터가 합류한 뒤에는 중앙구급상황관리센터
+  // 담당 지정은 한 번에 한쪽만: 처음에는 그 시도의 시도 구급상황관리센터, 중앙 구급상황관리센터가 합류한 뒤에는 중앙 구급상황관리센터
   const canAssign = (r, me) => stage(r).join ? me.role === 'chief' : me.role === 'deputy' && me.sido === r.sido;
   // '우리가 처리'를 누른 시도 구급상황관리센터가 자동으로 맡을 자기 권역. 이미 누가 맡았으면 건드리지 않는다
   const autoArea = (r, act) => { const a = areaOf(r.sido); return act === 'take' && !stage(r).join && AREAS[a] && !Object.keys(r.assign[a] ?? {}).length ? a : ''; };
@@ -191,7 +191,7 @@
     if (area && r.people[me.pid]) { r.assign[area] = { [me.pid]: true }; r.assignLog.push({ at: now, by: who(me), area, to: who(me), on: true }); }
     return true;
   }
-  // 방 목록 순서: 시도 구급상황관리센터는 새 요청부터, 중앙구급상황관리센터는 지원 요청부터(오래 기다린 순), 나머지는 최근 순
+  // 방 목록 순서: 시도 구급상황관리센터는 새 요청부터, 중앙 구급상황관리센터는 지원 요청부터(오래 기다린 순), 나머지는 최근 순
   function queue(list, me) {
     const first = { deputy: 'new', chief: 'help' }[me.role], n = me.role === 'nemc', top = r => (n ? !stage(r).njoin : stage(r).now === first) ? 0 : 1, since = r => ((n ? stage(r).ncall : stage(r).help) ?? { at: r.made }).at;
     return [...list].sort((a, b) => top(a) - top(b) || (top(a) ? b.made - a.made : since(a) - since(b)));
@@ -202,7 +202,7 @@
   function person({ role, sido, unit, name }) {
     const tidy = s => String(s ?? '').replace(/\s+/g, ' ').trim(); unit = tidy(unit); name = tidy(name);
     if (!['amb', 'deputy', 'chief', 'nemc'].includes(role)) return '역할을 골라 주세요.';
-    if (role === 'nemc') unit = '중앙응급의료상황실'; if (role === 'chief') unit = '중앙구급상황관리센터'; if (role === 'chief' || role === 'nemc') sido = '전국'; else if (!START[sido]) return '시도를 골라 주세요.';
+    if (role === 'nemc') unit = '중앙응급의료상황실'; if (role === 'chief') unit = '중앙 구급상황관리센터'; if (role === 'chief' || role === 'nemc') sido = '전국'; else if (!START[sido]) return '시도를 골라 주세요.';
     if (unit === sido || unit.startsWith(sido + ' ')) unit = unit.slice(sido.length + 1);
     if (role !== 'deputy' && !unit) return '소속을 적어 주세요.'; if (!name) return '이름을 적어 주세요.';
     if (unit.length > 20) return '소속은 20자까지 적을 수 있습니다.'; if (name.length > 20) return '이름은 20자까지 적을 수 있습니다.';

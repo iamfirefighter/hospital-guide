@@ -30,7 +30,7 @@
       { pid: 'amb-cb', role: 'amb', sido: '충북', org: '충북 괴산구급대', name: '이두리', at: { lat: 36.815, lon: 127.790 } },
       { pid: 'dep-cn', role: 'deputy', sido: '충남', org: '충남 구급상황관리센터', name: '박세찬', admin: true },
       { pid: 'dep-cb', role: 'deputy', sido: '충북', org: '충북 구급상황관리센터', name: '최네온', admin: true },
-      { pid: 'chief', role: 'chief', sido: '전국', org: '중앙구급상황관리센터', name: '정다솜', admin: true },
+      { pid: 'chief', role: 'chief', sido: '전국', org: '중앙 구급상황관리센터', name: '정다솜', admin: true },
       { pid: 'nemc', role: 'nemc', sido: '전국', org: '중앙응급의료상황실', name: '한가람' },
     ],
   };

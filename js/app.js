@@ -25,7 +25,7 @@
   // ── 이 창의 상태 ──
   // 비밀번호를 쓰는 화면에서는 이 기기에 등록한 사람들, 아니면 시연용 다섯 사람
   const own = !!relay?.auth, NOBODY = { pid: '', role: 'amb', sido: '', org: '', name: '' };
-  const people = () => { if (!own) return USERS; try { const v = JSON.parse(localStorage.getItem('hosp-me')); return Array.isArray(v) ? v.map(u => u.role === 'deputy' ? { ...u, org: `${u.sido} 구급상황관리센터` } : u.role === 'chief' ? { ...u, org: '중앙구급상황관리센터' } : u) : []; } catch { return []; } }, setPeople = v => localStorage.setItem('hosp-me', JSON.stringify(v));
+  const people = () => { if (!own) return USERS; try { const v = JSON.parse(localStorage.getItem('hosp-me')); return Array.isArray(v) ? v.map(u => u.role === 'deputy' ? { ...u, org: `${u.sido} 구급상황관리센터` } : u.role === 'chief' ? { ...u, org: '중앙 구급상황관리센터' } : u) : []; } catch { return []; } }, setPeople = v => localStorage.setItem('hosp-me', JSON.stringify(v));
   const find = pid => people().find(u => u.pid === pid);
   let me = find(sessionStorage.getItem('who')) ?? (own ? find(localStorage.getItem('hosp-last')) : null) ?? people()[0] ?? NOBODY, editing = false;
   let roomId = '', order = [], tab = 'list', shell = null, driving = null, heading = 0;
@@ -78,7 +78,7 @@
       e.preventDefault(); why.textContent = ''; if (!code.value.trim()) { why.textContent = '비밀번호를 넣어 주세요.'; return; }
       const bad = await login(p, code.value); if (bad) { why.textContent = bad; code.select(); }
     };
-    first(...SLOGAN, el('section.card', { id: 'login', 'data-p': p }, el('h2', {}, `${{ amb: `${me.sido} 구급대`, deputy: `${me.sido} 구급상황관리센터`, chief: '중앙구급상황관리센터', nemc: '중앙응급의료상황실' }[me.role]} 비밀번호`),
+    first(...SLOGAN, el('section.card', { id: 'login', 'data-p': p }, el('h2', {}, `${{ amb: `${me.sido} 구급대`, deputy: `${me.sido} 구급상황관리센터`, chief: '중앙 구급상황관리센터', nemc: '중앙응급의료상황실' }[me.role]} 비밀번호`),
       el('p.sub', {}, '이 기기에서 한 번만 넣으면 비밀번호가 바뀔 때까지 다시 묻지 않습니다.'), el('form.line', { onsubmit: go, style: 'margin-top:10px' }, code, el('button.go.main', {}, '확인')), why));
   }
 
@@ -169,7 +169,7 @@
   function stageText(r) {
     const s = L.stage(r);
     const more = s.njoin ? ' / 중앙응급의료상황실 합류' : s.ncall ? ` / 중앙응급의료상황실 지원 요청 중 · ${ago(s.ncall.at)}` : '';
-    return (s.join ? `중앙구급상황관리센터 합류 · ${s.join.by}` : s.help ? `중앙구급상황관리센터 지원 요청 중 · ${ago(s.help.at)}` : s.take ? `${r.sido} 구급상황관리센터 처리 중 · ${s.take.by}` : `${r.sido} 구급상황관리센터 확인 대기 · ${ago(r.made)} 요청`) + more;
+    return (s.join ? `중앙 구급상황관리센터 합류 · ${s.join.by}` : s.help ? `중앙 구급상황관리센터 지원 요청 중 · ${ago(s.help.at)}` : s.take ? `${r.sido} 구급상황관리센터 처리 중 · ${s.take.by}` : `${r.sido} 구급상황관리센터 확인 대기 · ${ago(r.made)} 요청`) + more;
   }
   setInterval(() => { if (roomId || me.role !== 'amb') draw(); }, 30000);      // 'n분 전' 갱신
 
@@ -187,7 +187,7 @@
   const SLOGAN = ['같은 병원에 두 번 전화하지 않게', '병원 전화 결과를 구급대와 센터가 함께 봅니다.'];
   function drawPerson() {
     const old = editing === 'edit' ? me : null, key = old?.pid ?? 'new'; if ($('#person')?.dataset.p === key) return;   // 적는 도중 지워지지 않게
-    const role = el('select', { id: 'p-role', disabled: !!old }, [['amb', '구급대'], ['deputy', '시도 구급상황관리센터'], ['chief', '중앙구급상황관리센터'], ['nemc', '중앙응급의료상황실']].map(([v, t]) => el('option', { value: v, selected: v === old?.role }, t)));
+    const role = el('select', { id: 'p-role', disabled: !!old }, [['amb', '구급대'], ['deputy', '시도 구급상황관리센터'], ['chief', '중앙 구급상황관리센터'], ['nemc', '중앙응급의료상황실']].map(([v, t]) => el('option', { value: v, selected: v === old?.role }, t)));
     const sido = el('select', { id: 'p-sido', disabled: !!old }, el('option', { value: '' }, '고르세요'), L.SIDOS.map(s => el('option', { value: s, selected: s === old?.sido }, s)));
     const input = (id, v, hint) => el('input', { id, value: v, maxlength: 20, autocomplete: 'off', placeholder: hint }), unit = input('p-unit', old?.role === 'amb' ? old.org.slice(old.sido.length + 1) : '', ''), name = input('p-name', old?.name ?? '', '예: 홍길동'), why = el('p.s-no', { role: 'alert' });
     const line = (t, n) => el('label.field', {}, el('span', {}, t), n), a = line('시도', sido), b = line('소속', unit);
@@ -351,7 +351,7 @@
     const p = place(), g = await tell('/fix', { do: 'list' }); if (d.dataset.id !== 'fix' || !d.open || p !== place()) return; if (!g.ok) return d.replaceChildren(top, el('p.s-no', {}, g.error), end); waiting = g.wait.length; fixAt = Date.now(); if (!roomId) draw();
     const on = ms => `${new Date(ms).getMonth() + 1}월 ${new Date(ms).getDate()}일 ${time(ms).slice(0, 5)}`, act = (f, what) => async e => { const b = [...d.querySelectorAll('button')]; for (const x of b) x.disabled = true; const r = await tell('/fix', { do: what, id: f.id, sido: f.sido, who: me.name }); if (!r.ok) toast(r.error); else toast({ yes: '번호를 바꿨습니다.', no: '바꾸지 않고 지웠습니다.', undo: '전 번호로 되돌렸습니다.' }[what]); showFix(); };
     const what = f => { const h = H.find(x => x.id === f.hid); return [el('div', {}, el('b', {}, h?.name ?? f.hid), el('span.sub', {}, ` ${f.sido} · 응급실 ${h?.tel || '번호 없음'}`)), el('div.chg', {}, f.old ? `${f.old} → ` : '더하기 ', el('b', {}, f.n || '지우기'))]; };
-    d.replaceChildren(top, el('p.sub', {}, '병원에 전화해 확인한 뒤 누르세요.'), el('h3', {}, `확인할 번호 ${g.wait.length}건`), g.wait.length ? el('ul.fixes', {}, g.wait.map(f => el('li', {}, what(f), el('div.sub', {}, `이유: ${f.why}`), el('div.sub', {}, `${f.who} · ${on(f.at)}`), el('div.line', {}, el('button.no', { onclick: act(f, 'no') }, '아님'), el('button.yes', { onclick: act(f, 'yes') }, '맞음, 바꾸기'))))) : el('p.sub', {}, '확인할 번호가 없습니다.'),
+    d.replaceChildren(top, el('p.sub', {}, '병원에 전화해 확인한 뒤 누르세요.'), el('h3', {}, `확인할 번호 ${g.wait.length}건`), g.wait.length ? el('ul.fixes', {}, g.wait.map(f => el('li', {}, what(f), el('div.sub', {}, `이유: ${f.why}`), el('div.sub', {}, `${f.who.replace('중앙구급', '중앙 구급')} · ${on(f.at)}`), el('div.line', {}, el('button.no', { onclick: act(f, 'no') }, '아님'), el('button.yes', { onclick: act(f, 'yes') }, '맞음, 바꾸기'))))) : el('p.sub', {}, '확인할 번호가 없습니다.'),
       el('h3', {}, '처리한 기록'), g.done.length ? el('ul.fixes', {}, g.done.map(f => el('li', {}, what(f), el('div.sub', {}, `${f.done.yes ? '바꿈' : '바꾸지 않음'}: ${f.done.who} · ${on(f.done.at)}`), f.undo && el('div.sub', {}, `되돌림: ${f.undo.who} · ${on(f.undo.at)}`), f.last && el('div.line', {}, el('button', { onclick: act(f, 'undo') }, '되돌리기'))))) : el('p.sub', {}, '아직 없습니다.'), end);
   }
   async function call(h, to) {
@@ -449,7 +449,7 @@
   }
   function drawArea(r) {
     const people = Object.values(r.people), can = L.canAssign(r, me), joined = !!L.stage(r).join, cov = L.coverage(r, H, V()), room = `${r.sido} 구급상황관리센터`, away = !people.some(p => p.org === room);
-    shell.area.replaceChildren(el('p.sub', {}, can ? '권역마다 맡을 참가자를 누르세요. 한 권역을 여러 명이 맡아도 됩니다.' + (away ? ` ${room}은 이 방에 들어오면 누를 수 있습니다.` : '') : joined ? '중앙구급상황관리센터가 합류해 담당을 지정합니다.' : me.role === 'chief' ? `지금은 ${r.sido} 구급상황관리센터가 지정합니다. '지원 시작'을 누르면 중앙구급상황관리센터가 지정합니다.` : `담당은 ${r.sido} 구급상황관리센터가 지정합니다.`),
+    shell.area.replaceChildren(el('p.sub', {}, can ? '권역마다 맡을 참가자를 누르세요. 한 권역을 여러 명이 맡아도 됩니다.' + (away ? ` ${room}은 이 방에 들어오면 누를 수 있습니다.` : '') : joined ? '중앙 구급상황관리센터가 합류해 담당을 지정합니다.' : me.role === 'chief' ? `지금은 ${r.sido} 구급상황관리센터가 지정합니다. '지원 시작'을 누르면 중앙 구급상황관리센터가 지정합니다.` : `담당은 ${r.sido} 구급상황관리센터가 지정합니다.`),
       ...cov.map(c => el(`div.area.${c.state}`, {}, el('strong', {}, `${c.area} · 병원 ${c.n}곳`), L.AREAS[c.area]?.length > 1 && el('span.sub', {}, ` ${L.AREAS[c.area].join('·')}`), c.state === 'none' ? el('p.s-calling', {}, '미배정: 전화할 사람이 없습니다') : c.state === 'many' && el('p.sub', {}, `${c.pids.length}명이 함께 맡습니다`),
         el('div.line', {}, can ? people.map(p => { const on = c.pids.includes(p.pid); return el('button.chip', { 'aria-pressed': String(on), 'data-f': c.area + p.pid, onclick: () => S.act('assign', c.area, p.pid, !on) }, `${p.org} ${p.name}`); }).concat(away ? el('button.chip', { disabled: true }, `${room} (아직 안 들어옴)`) : []) : c.pids.map(p => `${r.people[p].org} ${r.people[p].name}`).join(', ')))),
       el('h2', { style: 'margin-top:14px' }, '담당 변경 기록'), r.assignLog.length ? el('ul.log', {}, [...r.assignLog].reverse().map(a => el('li', {}, `${time(a.at)} ${a.by}: ${a.area} 담당 ${a.on ? '지정' : '해제'} → ${a.to}`))) : el('p.sub', {}, '아직 없습니다.'));
@@ -457,7 +457,7 @@
   }
   function drawStage(r) {
     const s = L.stage(r), can = a => L.canMark(r, a, me);
-    // 50km 안이 다 안 되면 중앙구급상황관리센터를 부르라고 알린다. 넘기는 것은 사람이 누른다
+    // 50km 안이 다 안 되면 중앙 구급상황관리센터를 부르라고 알린다. 넘기는 것은 사람이 누른다
     const stuck = can('help') && L.rings(r, H, { ...V(), km: [50] })[0].state !== 'open';
     const sig = JSON.stringify([s, stuck, ago(s.help?.at ?? r.made), s.ncall && ago(s.ncall.at), me.pid]); if (shell.stageSig === sig) return; shell.stageSig = sig;
     // 중앙응급의료상황실은 요청받은 방만 보인다. 그래서 먼저 서버가 그쪽 목록에 이 방을 올리고 나서 요청을 적는다
@@ -465,9 +465,9 @@
     const press = (act, t, cls = '') => can(act) && el('button' + cls, { 'data-f': 'step' + act, onclick: async () => { if (await send(act) === false) toast('이미 다른 사람이 눌렀거나 누를 수 없습니다.'); } }, t);
     const dot = (on, t, sub) => el(`li.${on ? 'on' : ''}`, {}, el('b', {}, t), sub && el('span.sub', {}, sub)), when = x => x && `${time(x.at)} ${x.by}`;
     shell.stage.replaceChildren(...[el('ol.flow', {}, dot(true, '구급대 요청', `${time(r.made)} ${r.unit}`), dot(s.take, '시도 처리', when(s.take)), dot(s.help, '중앙구급 지원 요청', when(s.help)), dot(s.join, '중앙구급 합류', when(s.join))),
-      stuck && el('p.s-calling', {}, `50km 안에 받아 줄 병원이 없습니다. 중앙구급상황관리센터나 중앙응급의료상황실에 지원을 요청하세요.`),
+      stuck && el('p.s-calling', {}, `50km 안에 받아 줄 병원이 없습니다. 중앙 구급상황관리센터나 중앙응급의료상황실에 지원을 요청하세요.`),
       (s.ncall || s.njoin) && el('p.nemc', {}, el('b', {}, '중앙응급의료상황실 '), s.njoin ? `합류 · ${when(s.njoin)}` : `지원 요청 중 · ${ago(s.ncall.at)} · ${s.ncall.by}`),
-      el('div.line', {}, press('take', '우리가 처리', '.go'), press('help', '중앙구급상황관리센터 지원 요청', stuck || s.take ? '.go' : ''), press('ncall', '중앙응급의료상황실 지원 요청', stuck || s.take ? '.go' : ''), press('cancel', '중앙구급상황관리센터 요청 취소'), press('ncancel', '중앙응급의료상황실 요청 취소'), press('join', '지원 시작', '.go'), press('njoin', '지원 시작', '.go'))].filter(Boolean));
+      el('div.line', {}, press('take', '우리가 처리', '.go'), press('help', '중앙 구급상황관리센터 지원 요청', stuck || s.take ? '.go' : ''), press('ncall', '중앙응급의료상황실 지원 요청', stuck || s.take ? '.go' : ''), press('cancel', '중앙 구급상황관리센터 요청 취소'), press('ncancel', '중앙응급의료상황실 요청 취소'), press('join', '지원 시작', '.go'), press('njoin', '지원 시작', '.go'))].filter(Boolean));
   }
   function drawGps(r) {
     const { acc, at } = r.amb, mine = r.owner === S.self().pid, old = acc !== undefined && S.clock(r) - at > L.GPS_OLD_MS, n = Math.floor((S.clock(r) - at) / 60000);

@@ -104,7 +104,7 @@ dialog.big { width: min(440px, 94vw); } dialog.big h2 { font-size: 21px; } dialo
 .nums { display: grid; gap: 8px; margin-top: 12px; width: min(340px, 78vw); } .nums button { text-align: left; padding: 9px 14px; min-height: 60px; } .nums b { display: block; font-size: 19px; } .nums span { font-size: 14px; font-weight: 400; color: var(--sub); }
 .nums .fire { border-color: var(--red); } .nums .fire span { color: var(--red); font-weight: 700; } .nums .was { background: var(--bg); } .nums .next { border: 3px solid var(--blue); }
 .act:has(.other) button { min-height: 36px; } dialog.big .line button:nth-child(4) { grid-column: 1 / -1; min-height: 48px; }
-@media (max-width: 599px) { .act:has(.other) button { min-height: 44px; } .tel .plus { display: block; } }
+@media (max-width: 599px) { .act:has(.other) button { min-height: 44px; } .tel .plus { display: block; } .h:has(.plus) { height: 234px; } }
 #info .fixes .line { position: static; padding: 0; margin-top: 8px; } .wrong { margin-right: auto; font-size: 14px; } .fixes { list-style: none; margin: 0; padding: 0; } .fixes li { border-bottom: 1px solid var(--line); padding: 10px 0; } .chg { font-size: 17px; margin: 4px 0; } .check[hidden] { display: none; }
 /* ── 겉모습: 산악길라잡이처럼 어두운 위아래 막대와 주황 버튼 ── */
 :root { --bar: #0a1128; --amber: #f3a127; }
