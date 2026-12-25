@@ -111,10 +111,11 @@
     const all = H.map(h => ({
       ...h, d: distKm(r.calc, h), min: r.routes[h.id], km: r.km?.[h.id], wait: !!r.ask[h.id], failed: !!r.fail[h.id], st: st(r, h.id), call: r.call[h.id],
       mine: mine.includes(areaOf(h.sido)), dim: mine.length > 0 && !mine.includes(areaOf(h.sido)),
+      ...(r.call[h.id]?.st === 'no' ? { soon: SOON.test(lastLog(r, h.id)?.why ?? ''), tries: r.log.filter(l => l.hid === h.id && l.result === 'no' && !l.reopened).length } : {}),
       fit: fits(r, h), noRoad: noRoad(r, h), isNew: now - (r.newAt[h.id] ?? -Infinity) < C.NEW_MS,
     })).map(x => ({ ...x, out: x.d > reach(V) })).filter(x => x.st || (!x.out && on(V, x)));   // 이미 전화한 병원은 버튼을 꺼도 남긴다(중복 전화 방지)
     all.filter(x => !x.out && x.min !== undefined && x.st !== 'no').sort((a, b) => a.min - b.min).forEach((x, i) => { x.no = i + 1; });
-    const key = x => { const none = x.min === undefined, far = none && x.d > MAX; return [x.out, x.st === 'no', !x.mine, none, none && x.noRoad, far, !x.fit, far ? x.lv || 9 : 0, x.min ?? x.d].map(Number); };
+    const key = x => { const none = x.min === undefined, far = none && x.d > MAX; return [x.out, x.st === 'no', x.st === 'no' && !x.soon, !x.mine, none, none && x.noRoad, far, !x.fit, far ? x.lv || 9 : 0, x.min ?? x.d].map(Number); };
     all.sort((a, b) => cmp(key(a), key(b)));
     // 전화 중인 병원은 이 화면에서 있던 자리에 붙들어 둔다
     const held = all.filter(x => x.st === 'calling' && order.includes(x.id)).sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
@@ -125,8 +126,8 @@
 
   const who = p => `${p.org} ${p.name}`;
   const openLog = (r, id) => [...r.log].reverse().find(l => l.hid === id);
-  function claim(r, id, me, now) {
-    if (r.call[id]) return false;                   // 먼저 찍은 곳이 맡는다
+  function claim(r, id, me, now, again) {
+    if (again ? r.call[id]?.st !== 'no' : r.call[id]) return false;   // 먼저 찍은 곳이 맡는다. again = 수용 불가인 곳에 다시 전화
     r.call[id] = { st: 'calling', pid: me.pid, by: who(me), at: now };
     r.log.push({ hid: id, org: me.org, name: me.name, pressed: now });
     return true;
@@ -138,6 +139,15 @@
     c.st = res; c.at = now;
     Object.assign(openLog(r, id), { ended: now, result: res, resultBy: who(me) });
     return true;
+  }
+  // 수용 불가 이유. 번호로 남기고, 기타(z)만 짧은 메모를 붙일 수 있다. 번호의 뜻은 바꾸지 말 것
+  const WHY = { 1: '응급실 자리 없음', 2: '중환자실 자리 없음', 3: '입원실 자리 없음', 4: '해당 과 의사 없음', 5: '해당 과 의사 수술 중', 6: '다른 중환자 처치 중', 7: '전화 안 받음', 8: '격리실 자리 없음', 9: '수술·시술 불가', a: '장비 고장', z: '기타' };
+  const whyText = l => l?.result === 'no' && l.why ? [...l.why].map(c => WHY[c] && WHY[c] + (c === 'z' && l.memo ? `: ${l.memo}` : '')).filter(Boolean).join(', ') : '';
+  const SOON = /[567]/;                             // 조금 뒤에는 받아 줄 수 있는 이유: 의사 수술 중, 다른 중환자 처치 중, 전화 안 받음
+  const lastLog = (r, id) => { const l = openLog(r, id); return l && !l.reopened ? l : undefined; };
+  function why(r, id, codes, memo, me) {
+    const l = lastLog(r, id); if (r.call[id]?.st !== 'no' || !l || !mayTouch(r.call[id], me) || !/^[1-9a-z]{1,20}$/.test(codes)) return false;
+    l.why = codes; l.memo = codes.includes('z') ? memo : ''; return true;
   }
   function reopen(r, id, me, now) {                 // 잘못 눌렀을 때. 기록은 남긴다
     if (!mayTouch(r.call[id], me)) return false;
@@ -152,15 +162,16 @@
     return true;
   }
   // 처리 단계: 구급대 요청(방 만들기) → 시도 구급상황관리센터 처리 → 중앙구급상황관리센터 지원 요청 → 중앙구급상황관리센터 합류. 기록을 덧붙이고 지금 단계는 기록에서 읽는다
-  const STEP = { take: '시도 구급상황관리센터 처리 시작', help: '중앙구급상황관리센터 지원 요청', cancel: '중앙구급상황관리센터 지원 요청 취소', join: '중앙구급상황관리센터 합류' };
+  const STEP = { take: '시도 구급상황관리센터 처리 시작', help: '중앙구급상황관리센터 지원 요청', cancel: '중앙구급상황관리센터 지원 요청 취소', join: '중앙구급상황관리센터 합류', ncall: '중앙응급의료상황실 지원 요청', ncancel: '중앙응급의료상황실 지원 요청 취소', njoin: '중앙응급의료상황실 합류' };
   function stage(r) {
-    let take, help, join;
-    for (const s of r.steps ?? []) if (s.act === 'take') take ??= s; else if (s.act === 'help') help ??= s; else if (s.act === 'cancel') { if (!join) help = undefined; } else join ??= s;
-    return { take, help, join, now: join ? 'join' : help ? 'help' : take ? 'take' : 'new' };
+    let take, help, join, ncall, njoin;                // n = 중앙응급의료상황실. 시도 구급상황관리센터가 요청하고, 큰 단계(now)와는 따로 간다
+    for (const s of r.steps ?? []) if (s.act === 'ncall') ncall ??= s; else if (s.act === 'ncancel') { if (!njoin) ncall = undefined; } else if (s.act === 'njoin') njoin ??= s; else if (s.act === 'take') take ??= s; else if (s.act === 'help') help ??= s; else if (s.act === 'cancel') { if (!join) help = undefined; } else join ??= s;
+    return { take, help, join, ncall, njoin, now: join ? 'join' : help ? 'help' : take ? 'take' : 'new' };
   }
   function canMark(r, act, me) {
     const s = stage(r);
-    return act === 'join' ? me.role === 'chief' && !s.join : me.role === 'deputy' && me.sido === r.sido && (act === 'take' ? !s.take : act === 'help' ? !s.help && !s.join : act === 'cancel' && !!s.help && !s.join);
+    if (act === 'njoin') return me.role === 'nemc' && !s.njoin;
+    return act === 'join' ? me.role === 'chief' && !s.join : me.role === 'deputy' && me.sido === r.sido && (act === 'take' ? !s.take : act === 'help' ? !s.help && !s.join : act === 'cancel' ? !!s.help && !s.join : act === 'ncall' ? !s.ncall && !s.njoin : act === 'ncancel' && !!s.ncall && !s.njoin);
   }
   // 담당 지정은 한 번에 한쪽만: 처음에는 그 시도의 시도 구급상황관리센터, 중앙구급상황관리센터가 합류한 뒤에는 중앙구급상황관리센터
   const canAssign = (r, me) => stage(r).join ? me.role === 'chief' : me.role === 'deputy' && me.sido === r.sido;
@@ -174,7 +185,7 @@
   }
   // 방 목록 순서: 시도 구급상황관리센터는 새 요청부터, 중앙구급상황관리센터는 지원 요청부터(오래 기다린 순), 나머지는 최근 순
   function queue(list, me) {
-    const first = { deputy: 'new', chief: 'help' }[me.role], top = r => stage(r).now === first ? 0 : 1, since = r => (stage(r).help ?? { at: r.made }).at;
+    const first = { deputy: 'new', chief: 'help' }[me.role], n = me.role === 'nemc', top = r => (n ? !stage(r).njoin : stage(r).now === first) ? 0 : 1, since = r => ((n ? stage(r).ncall : stage(r).help) ?? { at: r.made }).at;
     return [...list].sort((a, b) => top(a) - top(b) || (top(a) ? b.made - a.made : since(a) - since(b)));
   }
   // 불가를 받은 뒤 이어서 전화할 곳: 화면 순서에서 아직 아무도 전화하지 않은 첫 병원
@@ -182,12 +193,12 @@
   const START = { 서울: [37.567, 126.978], 부산: [35.18, 129.075], 대구: [35.871, 128.601], 인천: [37.456, 126.705], 광주: [35.16, 126.853], 대전: [36.35, 127.385], 울산: [35.538, 129.311], 세종: [36.48, 127.289], 경기: [37.264, 127.029], 강원: [37.881, 127.73], 충북: [36.815, 127.79], 충남: [36.815, 127.114], 전북: [35.82, 127.109], 전남: [34.816, 126.463], 경북: [36.576, 128.506], 경남: [35.238, 128.692], 제주: [33.5, 126.531] };   // GPS를 붙이기 전까지 쓰는 시험용 시작 위치
   function person({ role, sido, unit, name }) {
     const tidy = s => String(s ?? '').replace(/\s+/g, ' ').trim(); unit = tidy(unit); name = tidy(name);
-    if (!['amb', 'deputy', 'chief'].includes(role)) return '역할을 골라 주세요.';
-    if (role === 'chief') sido = '전국'; else if (!START[sido]) return '시도를 골라 주세요.';
+    if (!['amb', 'deputy', 'chief', 'nemc'].includes(role)) return '역할을 골라 주세요.';
+    if (role === 'nemc') unit = '중앙응급의료상황실'; if (role === 'chief' || role === 'nemc') sido = '전국'; else if (!START[sido]) return '시도를 골라 주세요.';
     if (unit === sido || unit.startsWith(sido + ' ')) unit = unit.slice(sido.length + 1);
     if (role !== 'deputy' && !unit) return '소속을 적어 주세요.'; if (!name) return '이름을 적어 주세요.';
     if (unit.length > 20) return '소속은 20자까지 적을 수 있습니다.'; if (name.length > 20) return '이름은 20자까지 적을 수 있습니다.';
-    return { role, sido, org: role === 'chief' ? unit : `${sido} ${role === 'deputy' ? '구급상황관리센터' : unit}`, name, ...(role === 'amb' ? { at: { lat: START[sido][0], lon: START[sido][1] } } : { admin: true }) };
+    return { role, sido, org: role === 'chief' || role === 'nemc' ? unit : `${sido} ${role === 'deputy' ? '구급상황관리센터' : unit}`, name, ...(role === 'amb' ? { at: { lat: START[sido][0], lon: START[sido][1] } } : role === 'nemc' ? {} : { admin: true }) };
   }
   // 새로 잡힌 위치를 어떻게 할지: out 한국 밖, rough 너무 부정확, move 100m 넘게 움직임, still 제자리
   function fix(last, p) {
@@ -197,6 +208,12 @@
   }
   const GPS_OLD_MS = 180000;                        // 이만큼 새 위치가 없으면 멈춘 것으로 알린다
   const nextCall = (list, skip) => list.find(x => !x.st && !x.out && !x.noRoad && x.id !== skip);
+  // 추천할 병원 {x, again}. 50km 안(또는 내 담당)의 새 병원 → 곧 받아 줄 수 있는 곳에 한 번 다시 → 더 먼 새 병원 → 새 병원이 없으면 모두 다시(덜 건 곳, 곧 받아 줄 수 있는 곳, 가까운 순)
+  function recommend(list, skip) {
+    const x = nextCall(list, skip); if (x && (x.mine || x.d <= MAX)) return { x, again: false };
+    const key = y => [y.tries, !y.soon, !y.mine, y.min ?? y.d].map(Number), y = list.filter(y => y.st === 'no' && !y.out && !y.noRoad && y.id !== skip).sort((a, b) => cmp(key(a), key(b)))[0];
+    return y && (!x || (y.soon && y.tries === 1)) ? { x: y, again: true } : { x, again: false };
+  }
   function coverage(r, H, V = ALL) {
     const count = {};
     for (const { h } of inside(r, H, reach(V), V)) { const a = areaOf(h.sido); count[a] = (count[a] ?? 0) + 1; }
@@ -207,7 +224,7 @@
       return { area, n: count[area], pids, state: !pids.length ? 'none' : pids.length > 1 ? 'many' : 'one' };
     });
   }
-  const canSee = (r, me, joined = []) => me.role === 'chief' || (me.role === 'deputy' && me.sido === r.sido) || (me.role === 'amb' && (r.owner === me.pid || joined.includes(r.id)));
+  const canSee = (r, me, joined = []) => me.role === 'chief' || (me.role === 'deputy' && me.sido === r.sido) || (me.role === 'nemc' && !!(stage(r).ncall || stage(r).njoin)) || (me.role === 'amb' && (r.owner === me.pid || joined.includes(r.id)));
   const unread = (r, readAt, now) => r.chat.filter(c => c.at > readAt && now - c.at < C.CHAT_MS).length;   // 내가 쓴 글은 채팅 탭이 열린 채라 읽은 것으로 남는다
   function expire(r, now) { r.chat = r.chat.filter(c => now - c.at < C.CHAT_MS); }
 
@@ -218,12 +235,12 @@
   function csv(r, H) {
     const t = ms => ms ? new Date(ms).toLocaleString('sv-SE') : '';
     const cell = v => { let s = String(v ?? ''); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return `"${s.replace(/"/g, '""')}"`; };
-    const lines = [['병원', '시도', '전화 버튼 누른 시각', '결과 찍은 시각', '결과', '전화한 소속', '전화한 사람', '결과 찍은 사람', '고친 시각', '고친 사람']];
-    for (const l of r.log) { const h = H.find(x => x.id === l.hid); lines.push([h?.name, h?.sido, t(l.pressed), t(l.ended), RES[l.result] ?? '결과 없음', l.org, l.name, l.resultBy, t(l.reopened), l.reopenedBy]); }
+    const lines = [['병원', '시도', '전화 버튼 누른 시각', '결과 찍은 시각', '결과', '수용 불가 이유', '전화한 소속', '전화한 사람', '결과 찍은 사람', '고친 시각', '고친 사람']];
+    for (const l of r.log) { const h = H.find(x => x.id === l.hid); lines.push([h?.name, h?.sido, t(l.pressed), t(l.ended), RES[l.result] ?? '결과 없음', whyText(l), l.org, l.name, l.resultBy, t(l.reopened), l.reopenedBy]); }
     if (r.steps?.length) { lines.push([], ['처리 단계', '시각', '누른 사람'], ['병원 선정 요청', t(r.made), r.unit]); for (const s of r.steps) lines.push([STEP[s.act], t(s.at), s.by]); }
     lines.push(['버튼을 누른 기록이며 실제 통화 여부의 증명이 아닙니다.']);
     return '\ufeff' + lines.map(a => a.map(cell).join(',')).join('\r\n');
   }
-  const api = { C, fix, GPS_OLD_MS, SIDOS: Object.keys(START), person, nextCall, AREAS, areaOf, distKm, shortName, newRoom, update, nextIds, move, ready, take, answer, moreRoutes, rings, grow, rows, claim, result, reopen, mayTouch, assign, coverage, canSee, unread, expire, STEP, stage, canMark, canAssign, autoArea, mark, queue, csv, RES, LEVEL };
+  const api = { C, fix, GPS_OLD_MS, SIDOS: Object.keys(START), person, nextCall, recommend, AREAS, areaOf, distKm, shortName, newRoom, update, nextIds, move, ready, take, answer, moreRoutes, rings, grow, rows, claim, result, reopen, WHY, whyText, lastLog, why, mayTouch, assign, coverage, canSee, unread, expire, STEP, stage, canMark, canAssign, autoArea, mark, queue, csv, RES, LEVEL };
   if (typeof module !== 'undefined') module.exports = api; else root.L = api;
 })(globalThis);

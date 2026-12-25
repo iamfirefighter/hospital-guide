@@ -23,6 +23,7 @@
       const last = r.log.findLast(l => l.hid === e.hid), p = people[e.pid] ?? { org: '', name: '' };
       if (e.act === 'calling') r.log.push({ hid: e.hid, org: p.org, name: p.name, pressed: e.at });
       else if (last && e.act === 'reopen') Object.assign(last, { reopened: e.at, reopenedBy: who(e.pid) });
+      else if (e.act === 'why') { if (last?.result === 'no' && !last.reopened) Object.assign(last, { why: e.why, memo: e.memo ?? '' }); }
       else if (last) Object.assign(last, { ended: e.at, result: e.act, resultBy: who(e.pid) });
     }
     for (const c in s.assign) if (AREA[c]) r.assign[AREA[c]] = { ...s.assign[c] };
@@ -125,9 +126,10 @@
     const event = (hid, act) => ({ [`log/${newId(8)}`]: { hid, pid: my.pid, act, at: NOW } });
     const give = (area, pid, on) => { const code = Object.keys(AREA).find(c => AREA[c] === area); return { [`assign/${code}/${pid}`]: on || null, [`assignLog/${newId(8)}`]: { sido: code, to: pid, on, by: my.pid, at: NOW } }; };
     const acts = {
-      claim: hid => !view.call[hid] && send({ [`call/${hid}`]: { st: 'calling', pid: my.pid, at: NOW }, ...event(hid, 'calling') }),
+      claim: (hid, again) => (again ? view.call[hid]?.st === 'no' : !view.call[hid]) && send({ [`call/${hid}`]: { st: 'calling', pid: my.pid, at: NOW, ...(again ? { again: true } : {}) }, ...event(hid, 'calling') }),
       result: (hid, st) => L.mayTouch(view.call[hid], self()) && send({ [`call/${hid}`]: { st, pid: view.call[hid].pid, at: NOW }, ...event(hid, st) }, true),
       reopen: hid => L.mayTouch(view.call[hid], self()) && send({ [`call/${hid}`]: null, ...event(hid, 'reopen') }, true),
+      why: (hid, codes, memo) => view.call[hid]?.st === 'no' && L.mayTouch(view.call[hid], self()) && send({ [`log/${newId(8)}`]: { hid, pid: my.pid, act: 'why', why: codes, ...(memo && codes.includes('z') ? { memo } : {}), at: NOW } }, true),
       assign: (area, pid, on) => L.canAssign(view, who()) && send(give(area, pid, on), true),
       mark: act => { if (!L.canMark(view, act, who())) return false; const a = L.autoArea(view, act); return send({ [`steps/${newId(8)}`]: { pid: my.pid, act, at: NOW }, ...(act === 'join' ? { joined: my.pid } : {}), ...(a ? give(a, my.pid, true) : {}) }, true); },
       chat: text => send({ [`chat/${newId(8)}`]: { pid: my.pid, text, at: NOW } }),
