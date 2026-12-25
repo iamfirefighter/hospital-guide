@@ -522,6 +522,7 @@
   S = relay?.db ? liveStore({ ...opt, db: relay.db }) : localStore(opt);
 
   $('#what').textContent = real ? `실제 병원 ${H.length}곳(국립중앙의료원, ${real.at} 받음) · ${live ? '소요시간은 카카오 길찾기' : '소요시간은 가짜'}${relay?.db ? (!practice || globalThis.HOSP ? '' : ' · 실시간 공유 시험(이 컴퓨터 안)') : ''}${relay?.sample ? ' · 핫라인은 가짜 번호' : ''}` : '가짜 병원·번호·소요시간';
+  if (own && relay?.db) $('#what').append(el('button.adm', { onclick: makeAdmin({ el, api, db: relay.db, dialog: $('#admin'), ago, day: t => { const d = new Date(t); return `${d.getMonth() + 1}월 ${d.getDate()}일 ${time(t).slice(0, 5)}`; } }) }, '앱 관리자'));
   const who = $('#who'); fillWho();
   $('#mine').addEventListener('click', () => { editing = 'edit'; after = null; leave(); fillWho(); });
   who.addEventListener('change', () => { after = null; if (who.value === 'new') { editing = 'new'; leave(); fillWho(); } else choose(find(who.value)); });

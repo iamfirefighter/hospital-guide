@@ -150,3 +150,8 @@ body:has(.first) { background: var(--bar); } main:has(.first) { padding: 0; }
 @media (max-width: 479px) { .tabs button { font-size: 14px; letter-spacing: -.3px; } }
 .tabs button { white-space: nowrap; min-width: 0; } .cnt { display: inline-block; min-width: 20px; margin-left: 4px; padding: 0 5px; border-radius: 10px; background: var(--red); color: #fff; font-size: 12px; line-height: 20px; letter-spacing: 0; text-align: center; vertical-align: 1px; }
 @media (max-width: 479px) { .tabs button { position: relative; } .cnt { position: absolute; top: -7px; right: 0; margin: 0; } }
+/* 앱 관리자 */
+.adm { display: block; margin: 8px auto 0; min-height: 40px; padding: 4px 14px; border: 0; background: none; color: inherit; font-size: 13px; text-decoration: underline; opacity: .75; }
+#admin { width: min(640px, 96vw); max-width: none; max-height: 92vh; overflow-y: auto; } #admin h2 { margin: 0; } #admin form { margin-top: 12px; flex-wrap: nowrap; } #admin input { flex: 1 1 0; min-width: 0; min-height: 46px; font-size: 16px; } #admin .no:disabled { opacity: .45; }
+.wipes { list-style: none; margin: 8px 0; padding: 0; } .wipes li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--line); } .wipes .grow { flex: 1 1 200px; min-width: 0; } .live { margin-left: 8px; padding: 1px 8px; border-radius: 10px; background: var(--red); color: #fff; font-size: 13px; font-weight: 700; }
+.wipeall { margin-top: 14px; padding: 12px; border: 2px solid var(--red); border-radius: 10px; }
