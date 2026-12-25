@@ -36,7 +36,7 @@
   function liveStore({ H, db, who, draw, toast, view: picked, server: ask, listKey }) {
     let id = '', tree = null, view = null, es = null, my = null, own = null, off = false, busy = false, list = [], offset = 0, missing = 0, heard = 0;
     const base = `hospital/rooms/`, path = p => `${base}${id}/${p}`, server = () => Date.now() + offset;
-    const read = async p => { const r = await fetch(`${db}/${p}.json`, { cache: 'no-store' }); return r.ok ? r.json() : null; };
+    const read = async p => { const r = await fetch(`${db}/${p}.json`, { cache: 'no-store' }); if (r.status >= 500 || r.status === 429) throw new Error('서버'); return r.ok ? r.json() : null; };   // 서버가 잠깐 아픈 것을 없는 방으로 보고 열쇠를 지우면 안 된다
     const self = () => my ? { ...who(), pid: my.pid } : who();
     const sign = (room, i) => ({ [`hospital/proof/${room}/${i.pid}`]: { k: i.k, t: NOW } });
     function lost() { if (!id || off) return; off = true; draw(); }
@@ -47,7 +47,7 @@
     // 이 기기의 방별 비밀값. 이 기기에만 둔다.
     const idKey = room => `hosp-id-${room}-${who().pid}`, saved = room => { try { return JSON.parse(localStorage.getItem(idKey(room))); } catch { return null; } };
     const identity = room => { const i = saved(room) ?? { pid: newId(8), k: newId(16) }; localStorage.setItem(idKey(room), JSON.stringify(i)); return i; };
-    const forget = room => localStorage.removeItem(idKey(room));
+    const forget = room => localStorage.removeItem(idKey(room)), making = new Set();   // 만드는 중인 방은 아직 저장소에 없어도 목록 정리가 열쇠를 지우지 않는다
 
     // 처음 들어갈 때 기다리는 것. 첫 연결이 끊겨 recover가 새로 이어도 그 연결이 답한다. 15초 안에 아무 답이 없으면 null
     let opened = null;
@@ -83,8 +83,8 @@
           }
           own.calcAt ??= now; own.routeAt = c.routeAt;
         } else {
-          if (!r.calc) return;
-          c.calc.at = now; c.routeAt = { ...c.calc }; L.update(c, H, now, null, picked());
+          if (!r.calc && server() - r.made < 60000) return;   // 주인이 1분 넘게 계산하지 않으면 만든 자리에서 다른 참가자가 계산한다
+          c.calc ??= { ...r.amb }; c.calc.at = now; c.routeAt = { ...c.calc }; L.update(c, H, now, null, picked());
           if (!Object.keys({ ...c.ask, ...r.ask }).length) { missing = 0; return; }
           missing ||= Date.now() + Math.random() * 4000; if (Date.now() - missing < 10000) return; missing = 0;
         }
@@ -116,7 +116,7 @@
       if (id) return; const me = who(); let next;
       try {
         if (me.role === 'amb') {
-          const mine = Object.keys(localStorage).map(k => /^hosp-id-([0-9a-f]{36})-(.+)$/.exec(k)).filter(m => m?.[2] === me.pid).map(m => m[1]);
+          const mine = Object.keys(localStorage).map(k => /^hosp-id-([0-9a-f]{36})-(.+)$/.exec(k)).filter(m => m?.[2] === me.pid && !making.has(m[1])).map(m => m[1]);
           next = (await Promise.all(mine.map(async i => { const s = await read(base + i); if (!s?.made) { localStorage.removeItem(`hosp-id-${i}-${me.pid}`); return null; } return toRoom(i, s); }))).filter(Boolean);
         } else next = await adminList();
       } catch { return; }
@@ -140,11 +140,11 @@
     };
     return {
       self, clock: server, offline: () => off, chatNote: '6시간이 지나면 화면에서 가리고, 방을 닫으면 지웁니다.',
-      get: room => { if (room !== id || !view || server() - view.made >= LIFE) return null; const r = { ...view, chat: [...view.chat], calls: own.calls }; L.expire(r, server()); return r; },
+      get: room => { if (room !== id || !view || server() - view.made >= LIFE) return null; const r = { ...view, calc: view.calc ?? { lat: view.amb.lat, lon: view.amb.lon, at: view.made }, chat: [...view.chat], calls: own.calls }; L.expire(r, server()); return r; },
       list: () => list,
       async create({ dept, at }) {
         const me = who(), room = newId(18), i = identity(room);
-        const ok = !!await ask('/create', { room, unit: me.org, dept, pid: i.pid, k: i.k, amb: at });   // 관리자 값은 서버가 붙인다. 구급대 기기는 모른다
+        making.add(room); let ok = false; try { ok = !!await ask('/create', { room, unit: me.org, dept, pid: i.pid, k: i.k, amb: at }); } finally { making.delete(room); }   // 관리자 값은 서버가 붙인다. 구급대 기기는 모른다
         if (!ok) forget(room); return ok ? room : '';
       },
       invited() {},
