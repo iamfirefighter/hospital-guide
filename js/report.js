@@ -9,6 +9,16 @@
   // 비고에 적는 짧은 이름: 충남구상, 중앙구상, 중앙응급, 천안구급대
   const SHORT = { [CENTER]: '중앙구상', [NEMC]: '중앙응급' }, short = org => SHORT[org] ?? plain(org).replace(/^(\S+) 구급상황관리센터$/, '$1구상').replace(new RegExp(`^(${L.SIDOS.join('|')}) `), '');
 
+  // 연락병원 칸은 한 줄에 일곱 글자가 들어간다. 긴 이름은 낱말이 끝나는 자리에서 줄을 바꾼다: 충청남도⏎홍성의료원
+  const WIDE = 7, ODD = { 미리내천주성삼성직수도회천주성삼병원: '미리내|천주성삼|성직수도회|천주성삼병원', 금일마취통증의학과의원: '금일|마취통증|의학과의원', 메디필드한강병원: '메디필드|한강병원', 비에이치에스한서병원: '비에이치에스|한서병원', 비에스길종합병원: '비에스길|종합병원', 에이치플러스양지병원: '에이치플러스|양지병원', 에이치제이매그놀리아국제병원: '에이치제이|매그놀리아|국제병원', 에스엠지연세병원: '에스엠지|연세병원', 동두천중앙성모병원: '동두천|중앙성모병원', 베데스다복음병원: '베데스다|복음병원', 해남우리종합병원: '해남우리|종합병원', 완도군노화읍보건지소: '완도군|노화읍|보건지소', 울산광역시울주군울주병원: '울산광역시|울주군|울주병원', '일신기독교선교회 일신기독병원': '일신기독교|선교회 |일신기독병원', 연세대학교의과대학강남세브란스병원: '연세대학교|의과대학|강남세브란스|병원', 연세대학교의과대학용인세브란스병원: '연세대학교|의과대학|용인세브란스|병원', 인천광역시의료원백령병원: '인천광역시|의료원|⏎백령병원', 동남권원자력의학원: '동남권|원자력의학원', 한국원자력의학원원자력병원: '한국원자력|의학원|원자력병원' };
+  function fold(s) {
+    if (s.length <= WIDE) return s;
+    const cut = (ODD[s] ?? s.replace(/ (?=\S)/g, ' |').replace(/(?=\()/g, '|').replace(/^(강동|노원|분당|세종|양산|칠곡|화순|대전|의정부|대구(?=가톨릭)|창원(?=경상)|가톨릭(?=관동))(?=\S*대학교)/, '$1|⏎').replace(/^(\S{2}(?:광역시|특별시|특별자치도|[남북]도)|경기도|\S{2}군(?=보건의료원))/, '$1|').replace(/(대학교|의과대학|부속|세브란스(?=기독)|경기도\|의료원|광역시\|의료원)(?=[^|])/g, '$1|').replace(/성균관대학/, '$&|').replace(/베스티안(?=\S)/, '$&|')).split('|').filter(Boolean);
+    const parts = cut.flatMap(p => p.trim().length <= WIDE ? [p] : p.split(/(?=세브란스병원|종합병원|기독병원|성모병원|가톨릭병원|(?<!종합|기독|성모|가톨릭|세브란스)병원$|의료원$)/)), out = [''];
+    for (const p of parts) if (out.at(-1) && (p[0] === '⏎' || (out.at(-1) + p).trim().length > WIDE)) out.push(p.replace('⏎', '')); else out[out.length - 1] += p;
+    return out.map(x => x.trim()).join('⏎');
+  }
+
   function values(r, H, now) {
     const dep = `${r.sido} 구급상황관리센터`, hosp = id => H.find(h => h.id === id) ?? {}, name = id => plain(hosp(id).name ?? '이름 모르는 병원');
     const unit = plain(r.unit), log = [...r.log].sort((a, b) => a.pressed - b.pressed), good = log.filter(l => !l.reopened);   // reopened = 결과를 고쳐 무르게 된 전화
@@ -29,7 +39,10 @@
     // 점선 상자 마지막 문장: 중앙에 요청했으면 요청하기 전까지 확인한 병원만 센다
     const early = good.filter(l => l.pressed < cut), eIds = [...new Set(early.map(l => l.hid))], eNo = eIds.filter(id => early.some(l => l.hid === id && l.result === 'no')).length, area = [...new Set(eIds.map(id => hosp(id).sido).filter(Boolean))];
     const then = s => s && !good.some(l => l.pressed >= cut && l.pressed < s.at), asked = [then(st.help) && CENTER, then(st.ncall) && NEMC].filter(Boolean).join(', '), seen = eIds.length && `${area.slice(0, 4).join('·')}${area.length > 4 ? ' 등 전국' : ''} ${eIds.length}개소 응급의료센터(기관) 확인`, bad = eNo === eIds.length ? '모두 수용 불가' : `${eNo}개소 수용 불가`;
-    const box = !seen ? (asked ? `${dep} ${asked}에 수용가능병원 확인 요청.` : FIX) : `${dep} ${seen}, ${eNo ? bad : '수용 불가 없음'}${asked ? `로 ${asked}에 수용가능병원 확인 요청.` : yes ? `, ${name(yes.hid)} 수용 가능 확인.` : '.'}`.replace('수용 불가 없음로 ', '');
+    // 확인한 곳은 실제로 전화한 기관을 적는다: 천안구급대와 충남 구급상황관리센터
+    const full = o => plain(o).replace('중앙 구급상황', '중앙구급상황'), org = o => full(o) === unit ? short(o) : full(o), by = [...new Set([unit, dep, ...early.map(l => full(l.org))])].filter(o => early.some(l => full(l.org) === o)).map(org);
+    const and = s => { const c = s.charCodeAt(s.length - 1) - 0xac00; return c >= 0 && c < 11172 && c % 28 ? '과 ' : '와 '; }, callers = by.map((s, i) => s + (i === by.length - 1 ? '' : i === by.length - 2 ? and(s) : ', ')).join('');
+    const box = !seen ? (asked ? `${dep} ${asked}에 수용가능병원 확인 요청.` : FIX) : `${callers} ${seen}, ${eNo ? bad : '수용 불가 없음'}${asked ? `로 ${asked}에 수용가능병원 확인 요청.` : yes ? `, ${name(yes.hid)} 수용 가능 확인.` : '.'}`.replace('수용 불가 없음로 ', '');
     // 거부 병원 표: 병원마다 한 줄, 다시 전화한 시각은 비고에
     let last = ''; const table = noIds.map(id => ({ id, all: good.filter(l => l.hid === id) })).sort((a, b) => a.all[0].pressed - b.all[0].pressed).map(({ id, all }, i) => {
       const h = hosp(id), d = md(all[0].pressed), at = t => (md(t) === d ? '' : md(t) + ' ') + hm(t), txt = [...new Set(all.map(l => plain(L.whyText(l))).filter(Boolean))].join(' / ');
@@ -39,19 +52,21 @@
     const pt = k => plain(r.pt?.[k]?.v).trim(), v1 = r.vital?.[0] ?? {}, num = (x, zero) => x === undefined ? `⟦${zero}⟧` : String(x), ro = s => { const c = s.charCodeAt(s.length - 1) - 0xac00; return s.endsWith('⟧') || s.endsWith(')') || (c >= 0 && c < 11172 && (c % 28 === 0 || c % 28 === 8)) ? '로' : c >= 0 && c < 11172 ? '으로' : '(으)로'; };
     const whom = [pt('age'), pt('kind') === 'm' ? '산모' : pt('sex')].filter(Boolean).join(' '), told = pt('cc'), aware = pt('avpu').replace(' / ', ', '), sick = pt('detail') || pt('cc');
     const said = whom || told ? [whom || `${FIX} (나이, 성별)`, told || `${FIX} (증상)`].join(' ') : `${FIX} (나이, 성별, 증상)`, found = aware || sick ? [aware ? `의식 ${aware}` : `${FIX} (의식)`, sick || `${FIX} (증상)`].join(', ') : `${FIX} (의식, 증상)`;
-    return { DAY: day(now), ROOM: `${r.sido} 119종합상황실`, DATE: day(r.made), UNIT: unit, BOX1: `${r.sido}119상황실 신고 접수, ${said}${ro(said)} 신고.`, BOX2: `구급차량(${unit}) 출동 및 현장도착 후 환자상태 확인한 바 ${found} 확인`,
+    const what = whom || told ? said : `${FIX} (나이/성별/증상)`;
+    return { WHAT: what, DAY: day(now), ROOM: `${r.sido} 119종합상황실`, DATE: day(r.made), UNIT: unit, BOX1: `${r.sido}119상황실 신고 접수, ${said}${ro(said)} 신고.`, BOX2: `구급차량(${unit}) 출동 및 현장도착 후 환자상태 확인한 바 ${found} 확인`,
       BOX3: `*혈압 ${v1.sys === undefined || v1.dia === undefined ? '⟦000/00⟧' : `${v1.sys}/${v1.dia}`}mmHg, 맥박 ${num(v1.hr, '00')}회, 호흡 ${num(v1.rr, '00')}회, 체온 ${num(v1.bt, '00.0')}℃, 산소포화도 ${num(v1.sp, '00')}%`, BOX4: box, REASON: reason, acts, table };
   }
 
   const safe = s => String(s).replace(/[\u0000-\u001f]+/g, ' ').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const RUN = /<hp:run charPrIDRef="(\d+)"><hp:t>([^<]*)<\/hp:t><\/hp:run>/g, CUT = /(⟦[^⟧]*⟧|수정필요)/;
+  const BLANK = '수정필요 (나이/성별/증상)';   // 빈 서식의 개요 칸. 서식 파일은 따로 받으므로 자리표시를 넣지 않는다(열어 둔 옛 화면에서도 맞게)
   function build(form, v) {
     const put = (xml, map) => xml.replace(/\{\{(\w+)\}\}/g, (all, k) => k in map ? map[k] : all), esc = o => Object.fromEntries(Object.entries(o).map(([k, s]) => [k, safe(s)]));
     const mark = xml => xml.replace(RUN, (all, id, text) => !CUT.test(text) ? all : text.split(CUT).filter(Boolean).map(t => `<hp:run charPrIDRef="${CUT.test(t) ? form.blue[id] : id}"><hp:t>${t.replace(/[⟦⟧]/g, '')}</hp:t></hp:run>`).join(''));
     const act = a => a.big ? form.act.replace(/charPrIDRef="21"(><hp:t>\{\{X)/, 'charPrIDRef="34"$1') : form.act;   // 요청·시작·수용 가능은 진하게(시각과 같은 모양)
     const { acts, table, ...rest } = v, rows = table.length ? table : [{ NO: '', SIDO: '', DATE: '', TIME: '', NAME: '없음', KIND: '', WHY: '', ETC: '' }], n = rows.length;
-    const map = { ...esc(rest), ACTS: acts.map(a => put(a.t.length > 7 ? act(a).replace(/<hp:tab [^>]*>/, ' ') : act(a), esc({ T: a.t, X: a.x }))).join(''), ROWS: n + 1, HIGH: 2836 + n * 2866, TABLE: rows.map((o, i) => put(form.rows[i === n - 1 ? 2 : i ? 1 : 0], { ...esc(o), ETC: safe(o.ETC).replace(/⏎/g, '<hp:lineBreak/>'), R: i + 1 })).join('') };
-    return form.files.map(f => ({ name: f.name, data: new TextEncoder().encode(f.name === 'Contents/section0.xml' ? mark(put(f.text, map)) : f.text) }));
+    const map = { ...esc(rest), ACTS: acts.map(a => put(a.t.length > 7 ? act(a).replace(/<hp:tab [^>]*>/, ' ') : act(a), esc({ T: a.t, X: a.x }))).join(''), ROWS: n + 1, HIGH: 2836 + n * 2866, TABLE: rows.map((o, i) => put(form.rows[i === n - 1 ? 2 : i ? 1 : 0], { ...esc(o), NAME: safe(fold(String(o.NAME))).replace(/⏎/g, '<hp:lineBreak/>'), ETC: safe(o.ETC).replace(/⏎/g, '<hp:lineBreak/>'), R: i + 1 })).join('') };
+    return form.files.map(f => ({ name: f.name, data: new TextEncoder().encode(f.name === 'Contents/section0.xml' ? mark(put(f.text.replace(BLANK, '{{WHAT}}'), map)) : f.text) }));
   }
   // 압축하지 않는 zip. 한글 파일은 mimetype이 맨 앞에 있어야 한다
   const CRC = Array.from({ length: 256 }, (_, n) => { for (let i = 0; i < 8; i++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
@@ -66,6 +81,6 @@
     const size = dir.reduce((s, x) => s + x.length, 0), all = [...out, ...dir, pack([[4, 0x06054b50], [2, 0], [2, 0], [2, files.length], [2, files.length], [4, size], [4, at], [2, 0]])], b = new Uint8Array(at + size + 22); let p = 0; for (const x of all) { b.set(x, p); p += x.length; } return b;
   }
   const fileName = (r, now) => { const d = new Date(now); return `이송지연보고_${r.sido}_${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}_${two(d.getHours())}${two(d.getMinutes())}.hwpx`; };
-  const api = { values, build, zip, fileName, make: (form, r, H, now) => zip(build(form, values(r, H, now)), now) };
+  const api = { fold, values, build, zip, fileName, make: (form, r, H, now) => zip(build(form, values(r, H, now)), now) };
   if (typeof module !== 'undefined') module.exports = api; else root.REPORT = api;
 })(globalThis);
